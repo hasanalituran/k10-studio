@@ -297,30 +297,16 @@ final class KeepAwakeController {
     // MARK: - Feature memory reads
 
     private func memoryRead(address: UInt32, length: Int) -> [UInt8]? {
-        guard let device, length > 0, length <= 32 else { return nil }
-        var request = [UInt8](repeating: 0, count: 8)
-        request[0] = 0x71
-        request[1] = UInt8(address & 0xFF)
-        request[2] = UInt8((address >> 8) & 0xFF)
-        request[3] = UInt8((address >> 16) & 0xFF)
-        request[4] = UInt8((address >> 24) & 0xFF)
-        request[5] = UInt8(length)
-        request[6] = 0
-        request[7] = KeepAwake.checksum(Array(request[0..<7]))
+        guard let device, let request = KeepAwake.memoryReadRequest(address: address, length: length) else {
+            return nil
+        }
         let sr = IOHIDDeviceSetReport(device, kIOHIDReportTypeFeature, 0x71, request, request.count)
         guard sr == kIOReturnSuccess else { return nil }
         var response = [UInt8](repeating: 0, count: length + 8)
         var size = response.count
         let gr = IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature, 0x72, &response, &size)
-        guard gr == kIOReturnSuccess, size >= length + 8 else { return nil }
-        guard response[0] == 0x72,
-              KeepAwake.le32(response, 1) == address,
-              response[5] == UInt8(length),
-              response[6] == 0 else { return nil }
-        var sum = 0
-        for index in 0..<size { sum = (sum + Int(response[index])) & 0xFF }
-        guard sum == 0 else { return nil }
-        return Array(response[7..<(7 + length)])
+        guard gr == kIOReturnSuccess else { return nil }
+        return KeepAwake.parseMemoryReadResponse(response, size: size, address: address, length: length)
     }
 
     private func setFeature(_ payload: [UInt8]) -> Bool {

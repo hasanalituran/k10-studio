@@ -12,27 +12,35 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
 - Reads the keyboard's HID **Battery Strength** field (input report 3) via IOKit.
   On stock firmware that value is **frozen between power-ons** (it only gets
   refreshed when the Bluetooth module boots).
-- Keeps it fresh with the vendor's **`B2 30`** output report — the same
-  "Rebooting Device" command the official OTA tool sends. The module
-  acknowledges (`B1 30 01`), reboots itself ~5.6 s later, drops the Bluetooth link
-  briefly and reconnects automatically (~0.4 s observed while the keyboard is
-  awake). The next read returns a freshly measured percentage.
-- Refresh triggers (never during active use — the ~5.6 s module reboot fuse after
-  the ack cannot be cancelled, so a mistimed refresh would drop keys):
-  - **Refresh Now** in the menu (always available while connected; user-initiated).
+- **Fast, zero-drop refresh (default):** the ROM battery monitor keeps sampling the
+  battery every ~3 s and exposes the live percentage at a RAM address; the app reads it
+  through the vendor maintenance memory read (feature `0x71`/`0x72`, guarded by firmware
+  fingerprints). This takes **milliseconds with no reboot and no Bluetooth drop**, so it is
+  safe even mid-typing. The full reverse engineering, guards, formula and evidence are in
+  [`docs/battery-monitor.md`](docs/battery-monitor.md).
+- **Fallback refresh (`B2 30`):** if the live read's guards don't match (different
+  firmware), the app falls back to the vendor's `B2 30` output report — the same "Rebooting
+  Device" command the official OTA tool sends. The module acknowledges (`B1 30 01`),
+  reboots ~5.6 s later, drops Bluetooth briefly and reconnects (~0.4 s while awake); the
+  next read returns a freshly measured percentage.
+- Refresh triggers:
+  - **Refresh Now** in the menu (always available while connected; instant live read,
+    falling back to `B2 30` only if needed).
   - **Idle refresh:** once you have been completely idle (no keyboard or mouse input
     system-wide) for 5 minutes — or **2 minutes when the last known battery is 25% or
     below** — the session is unlocked, and the keyboard is awake (last activity/attach
-    within 8 min), one refresh runs. Any input resets the idle timer, so typing always
-    defers it.
-  - No timer-based refresh while you are using the Mac, and none on connect/launch.
-- **Why not while locked:** macOS denies HID output reports to the keyboard while the
-  screen is locked (`kIOReturnNotPermitted`), so lock-time refresh is suppressed and
-  such an error is deferred without marking a failure.
-- **Refresh latency:** ~10.6 s when the keyboard is awake (0.2 s ack, 5.6 s fuse,
-  0.4 s reconnect, 4.6 s first read after module boot). If the keyboard has auto-slept
-  (manual: 10 min idle), the module waits for a key press before reattaching, so
-  automatic refresh is gated on the keyboard being awake.
+    within 8 min), one refresh runs. Any input resets the idle timer. (Zero-drop live
+    reads are harmless; the gate also covers the fallback `B2 30` path, whose ~5.6 s reboot
+    fuse cannot be cancelled.)
+  - **Connect/launch:** tries the live read first; if that fails, a plain `GetReport(3)`
+    read (never `B2 30`, no blip).
+- **Why not while locked:** macOS denies HID writes to the keyboard while the screen is
+  locked (`kIOReturnNotPermitted`), so lock-time refresh is suppressed and such an error
+  is deferred without marking a failure.
+- **Refresh latency:** live read = a few feature memory reads (milliseconds, no drop).
+  Fallback `B2 30` = ~10.6 s when the keyboard is awake (0.2 s ack, 5.6 s fuse, 0.4 s
+  reconnect, 4.6 s first read after module boot); if the keyboard has auto-slept, the
+  module waits for a key press before reattaching.
 - **Connect/disconnect hooks:** when the keyboard connects (e.g. turned on) the app
   performs a plain `GetReport(3)` read — no refresh command, no blip. The keyboard
   measures its battery at power-on, so that value is fresh. On disconnect the menu
@@ -122,12 +130,12 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-pa
   small jitter. While charging its reading runs high. There is no charging flag
   in HID, so none is displayed.
 - No custom WidgetKit widget. Battery history and settings are local only.
-- **No firmware is flashed.** Battery refresh uses only the `B2 30` output report; normal
-  operation sends nothing else. The auto-sleep read path additionally sends `B2 25` and
-  feature `0x71`/`0x72` memory reads; changing the auto-sleep setting (after explicit
-  confirmation) uses the vendor maintenance feature reports `0x70`, `0x74` and `0x75`,
-  which write one or two EEPROM bytes (`0x7e74` sleep on/off, `0x7e76` timer mode) and
-  restart the keyboard's Bluetooth module.
+- **No firmware is flashed.** Normal operation only reads: the HID battery report, the
+  `B2 25` version query and feature `0x71`/`0x72` memory reads (live battery percentage and
+  auto-sleep state). The `B2 30` refresh is the fallback. Changing the auto-sleep setting
+  (after explicit confirmation) uses the vendor maintenance feature reports `0x70`, `0x74`
+  and `0x75`, which write one or two EEPROM bytes (`0x7e74` sleep on/off, `0x7e76` timer
+  mode) and restart the keyboard's Bluetooth module.
 - **What the writable EEPROM holds:** the Bluetooth module's 255-byte storage region
   (`0x7e00–0x7eff`) contains the sleep enable byte (`0x74`), the sleep timer mode (`0x76`),
   a selector byte (`0x00`) and three opaque 38-byte records (`0x01/0x27/0x4d`) that the
@@ -135,5 +143,6 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-pa
   records and only writes the two sleep setting bytes. Keymap/lighting customisation is not
   in this EEPROM; it is a USB cable-mode HFD feature of the main MCU (not implemented).
   See `docs/research.md` for the Bluetooth 0xB2 command map, the `B2 40` get-info reply and
-  the EEPROM survey, and [`docs/keep-awake-design.md`](docs/keep-awake-design.md) for the
-  auto-sleep protocol.
+  the EEPROM survey, [`docs/battery-monitor.md`](docs/battery-monitor.md) for the ROM
+  battery-monitor reverse engineering and zero-drop live read, and
+  [`docs/keep-awake-design.md`](docs/keep-awake-design.md) for the auto-sleep protocol.

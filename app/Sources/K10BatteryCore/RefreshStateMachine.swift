@@ -9,6 +9,7 @@ public struct RefreshConfig: Equatable {
     public var readTimeout: TimeInterval = 15
     public var failureBackoff: TimeInterval = 120
     public var detachGrace: TimeInterval = 10
+    public var liveReadTimeout: TimeInterval = 3
 
     public init() {}
 }
@@ -21,14 +22,26 @@ public enum RefreshTrigger {
 }
 
 public enum RefreshEffect: Equatable {
+    /// Fast zero-drop read of the live percentage through the vendor maintenance memory read.
+    case readLiveBattery
+    /// Legacy hard refresh: `B2 30` module reboot, detach, reconnect, then read.
     case sendRefreshCommand
     case readBattery
     case publishPowerSource(percent: Int)
     case withdrawPowerSource
 }
 
+/// What to do when the fast live read fails or times out.
+public enum LiveReadFallback: Equatable {
+    /// Retry with the verified `B2 30` module refresh (manual / idle refresh).
+    case refreshCommand
+    /// Fall back to the plain `GetReport(3)` read (connect path; never sends `B2 30`).
+    case readBattery
+}
+
 public enum RefreshPhase: Equatable {
     case idle
+    case awaitingLiveRead(deadline: Date, fallback: LiveReadFallback)
     case awaitingAck(deadline: Date)
     case awaitingReconnect(deadline: Date)
     case pendingReconnect
@@ -74,8 +87,9 @@ public struct RefreshStateMachine {
         return now <= reference.addingTimeInterval(config.awakeWindow)
     }
 
-    /// Connecting reads the stored battery value (fresh when the keyboard just powered on)
-    /// without sending a refresh command. An attach that completes a pending refresh reads too.
+    /// Connecting tries the fast live read first (zero drop). If that fails it falls back to
+    /// the plain stored battery report read (never `B2 30`). An attach that completes a
+    /// pending refresh reads the battery report once the module is back.
     public mutating func deviceAttached(at now: Date) -> [RefreshEffect] {
         connected = true
         graceDeadline = nil
@@ -86,8 +100,12 @@ public struct RefreshStateMachine {
         case .idle:
             verified = false
             refreshPending = false
-            return startRead(at: now)
-        case .awaitingAck, .awaitingRead:
+            phase = .awaitingLiveRead(
+                deadline: now.addingTimeInterval(config.liveReadTimeout),
+                fallback: .readBattery
+            )
+            return [.readLiveBattery]
+        case .awaitingLiveRead, .awaitingAck, .awaitingRead:
             return []
         }
     }
@@ -100,13 +118,15 @@ public struct RefreshStateMachine {
         switch phase {
         case .idle:
             refreshPending = false
-        case .awaitingAck, .awaitingReconnect, .pendingReconnect, .awaitingRead:
+        case .awaitingLiveRead, .awaitingAck, .awaitingReconnect, .pendingReconnect, .awaitingRead:
             phase = .pendingReconnect
         }
         graceDeadline = now.addingTimeInterval(config.detachGrace)
         return []
     }
 
+    /// Manual / idle refresh: fast live read first; on failure/timeout the caller reports
+    /// `liveReadFailed` and the machine falls back to the verified `B2 30` refresh path.
     @discardableResult
     public mutating func requestRefresh(_ trigger: RefreshTrigger, at now: Date) -> [RefreshEffect] {
         guard connected, case .idle = phase else { return [] }
@@ -117,8 +137,31 @@ public struct RefreshStateMachine {
         }
         failure = false
         refreshPending = true
-        phase = .awaitingAck(deadline: now.addingTimeInterval(config.ackTimeout))
-        return [.sendRefreshCommand]
+        phase = .awaitingLiveRead(
+            deadline: now.addingTimeInterval(config.liveReadTimeout),
+            fallback: .refreshCommand
+        )
+        return [.readLiveBattery]
+    }
+
+    /// The fast live read succeeded (no reboot, no Bluetooth drop).
+    public mutating func liveReadSucceeded(_ percent: Int, at now: Date) -> [RefreshEffect] {
+        guard case .awaitingLiveRead = phase else { return [] }
+        return finishReadSuccess(percent, at: now)
+    }
+
+    /// The fast live read failed or produced a guard mismatch. Falls back according to the
+    /// phase's fallback: a `B2 30` refresh command, or the plain stored-report read.
+    public mutating func liveReadFailed(at now: Date) -> [RefreshEffect] {
+        switch phase {
+        case .awaitingLiveRead(_, .refreshCommand):
+            phase = .awaitingAck(deadline: now.addingTimeInterval(config.ackTimeout))
+            return [.sendRefreshCommand]
+        case .awaitingLiveRead(_, .readBattery):
+            return startRead(at: now)
+        default:
+            return []
+        }
     }
 
     /// A refresh could not be sent for an environmental reason (for example HID writes are
@@ -126,7 +169,7 @@ public struct RefreshStateMachine {
     /// idle without marking a failure or starting the backoff.
     public mutating func refreshDeferred(at now: Date) -> [RefreshEffect] {
         switch phase {
-        case .awaitingAck, .awaitingReconnect, .awaitingRead:
+        case .awaitingLiveRead, .awaitingAck, .awaitingReconnect, .awaitingRead:
             phase = .idle
             refreshPending = false
             readOutstanding = false
@@ -152,20 +195,7 @@ public struct RefreshStateMachine {
 
     public mutating func batteryReadSucceeded(_ percent: Int, at now: Date) -> [RefreshEffect] {
         guard case .awaitingRead = phase else { return [] }
-        let clamped = min(100, max(0, percent))
-        self.percent = clamped
-        updatedAt = now
-        verified = true
-        failure = false
-        lastFailureAt = nil
-        if refreshPending {
-            lastRefreshAt = now
-            refreshPending = false
-        }
-        phase = .idle
-        readOutstanding = false
-        readDeadline = nil
-        return [.publishPowerSource(percent: clamped)]
+        return finishReadSuccess(percent, at: now)
     }
 
     public mutating func batteryReadFailed(at now: Date) -> [RefreshEffect] {
@@ -192,6 +222,11 @@ public struct RefreshStateMachine {
         }
 
         switch phase {
+        case .awaitingLiveRead(let deadline, _):
+            if now >= deadline {
+                // Fast live read did not answer in time: fall back.
+                effects.append(contentsOf: liveReadFailed(at: now))
+            }
         case .awaitingAck(let deadline):
             if now >= deadline { failRefresh(at: now) }
         case .awaitingReconnect(let deadline):
@@ -243,6 +278,23 @@ public struct RefreshStateMachine {
         readOutstanding = true
         readDeadline = now.addingTimeInterval(config.readTimeout)
         return [.readBattery]
+    }
+
+    private mutating func finishReadSuccess(_ percent: Int, at now: Date) -> [RefreshEffect] {
+        let clamped = min(100, max(0, percent))
+        self.percent = clamped
+        updatedAt = now
+        verified = true
+        failure = false
+        lastFailureAt = nil
+        if refreshPending {
+            lastRefreshAt = now
+            refreshPending = false
+        }
+        phase = .idle
+        readOutstanding = false
+        readDeadline = nil
+        return [.publishPowerSource(percent: clamped)]
     }
 
     private mutating func failRefresh(at now: Date) {

@@ -106,6 +106,19 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Battery**.
 | Fn+B | — | No host-visible HID report | No hook available |
 | Bluetooth ACL link | Stays connected during auto-sleep (observed 30 min idle) | Not used; IOHID attach/detach is the usable signal | No disconnect event to hook |
 
+## Live-read refresh states (added 2026-12-25)
+
+- `idle → awaitingLiveRead(deadline +3 s, fallback) → liveReadSucceeded ⇒ publish power
+  source + idle` (zero-drop, milliseconds). Timeout/failure → fallback: `.refreshCommand`
+  (manual/idle) enters `awaitingAck…` (`B2 30` path); `.readBattery` (connect) enters
+  `awaitingRead` (plain stored report, never `B2 30`). `refreshDeferred` returns to idle
+  without failure from any in-flight phase; `deviceDetached` in `awaitingLiveRead` moves to
+  `pendingReconnect`; stray live/stored callbacks outside their phase are ignored.
+- Guards for trusting the live byte: version reply, app object pointer/vtable, battery
+  object pointer/vtable, cached report ID/percent, converter pointer/vtable, config at
+  `0x2005c8` (interval 3000, 8 samples, max 1810, min 1545, maxLevel 100, report ID 3,
+  length 8). Any mismatch = fallback. See `docs/battery-monitor.md`.
+
 ## Feature states (added 2026-12-24)
 
 - **Low-battery alerts** (`BatteryAlertPolicy`): armed → fired (low at ≤20%, critical at

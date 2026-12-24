@@ -42,6 +42,13 @@ All notable changes to this project are documented here. The format follows
   auto-sleep, status symbol, shorter footnotes.
 - EEPROM survey: the module's 255-byte storage map (sleep enable, timer mode, selector and
   three per-Bluetooth-channel 38-byte state records; the app only reads the records).
+- Zero-drop live battery refresh: `BatteryLiveReader` reads the ROM battery monitor's live
+  percentage (battery object `+0x14`) over feature `0x71`/`0x72` in milliseconds with no
+  reboot and no Bluetooth drop, guarded by firmware fingerprints; refresh state machine
+  tries the live read first and falls back to `B2 30` (manual/idle) or the plain stored
+  report read (connect). `--live-battery` CLI diagnostic.
+- New reference doc `docs/battery-monitor.md` (ROM battery monitor reverse engineering,
+  zero-drop live read, formula, guards, evidence).
 - Read-only `--dump-ram <hex-address> <length>` diagnostic CLI mode (reads RAM, EEPROM and
   the CYW20730 mask ROM through feature 0x71/0x72).
 - Research: reversed the ROM battery monitor (`hidd/app/hidbattmonitor.cpp`): timer every

@@ -214,12 +214,22 @@ final class TearPropertyTests: XCTestCase {
         case commandFailed
         case readSucceeded(Int)
         case readFailed
+        case liveSucceeded(Int)
+        case liveFailed
         case tick(Int)
         case quit
 
         var isReadSucceeded: Bool {
             if case .readSucceeded = self { return true }
+            if case .liveSucceeded = self { return true }
             return false
+        }
+
+        var isLiveRequest: Bool {
+            switch self {
+            case .manual, .idle, .attach: return true
+            default: return false
+            }
         }
 
         var isQuit: Bool {
@@ -238,6 +248,8 @@ final class TearPropertyTests: XCTestCase {
         Gen.constant(.commandFailed),
         Gen.int(in: -10...140).map { SMEvent.readSucceeded($0) },
         Gen.constant(.readFailed),
+        Gen.int(in: -10...140).map { SMEvent.liveSucceeded($0) },
+        Gen.constant(.liveFailed),
         Gen.int(in: 0...40).map { SMEvent.tick($0) },
         Gen.constant(.quit),
     ])
@@ -281,6 +293,12 @@ final class TearPropertyTests: XCTestCase {
                 case .readFailed:
                     now = now.addingTimeInterval(0.25)
                     effects = machine.batteryReadFailed(at: now)
+                case .liveSucceeded(let percent):
+                    now = now.addingTimeInterval(0.25)
+                    effects = machine.liveReadSucceeded(percent, at: now)
+                case .liveFailed:
+                    now = now.addingTimeInterval(0.25)
+                    effects = machine.liveReadFailed(at: now)
                 case .tick(let delta):
                     now = now.addingTimeInterval(Double(delta))
                     effects = machine.tick(at: now)
@@ -293,18 +311,27 @@ final class TearPropertyTests: XCTestCase {
                 try cx.assert(effects.count <= 2, "at most two effects per event — \(label)")
                 for effect in effects {
                     switch effect {
-                    case .sendRefreshCommand:
-                        if case .tick = event {
-                            try cx.assert(false, "tick must never send a refresh command — \(label)")
+                    case .readLiveBattery:
+                        try cx.assert(machine.connected, "live read requires a connected device — \(label)")
+                        try cx.assert(pre.phase == .idle, "live read starts from idle — \(label)")
+                        try cx.assert(event.isLiveRequest, "live read only from a refresh request or attach — \(label)")
+                        guard case .awaitingLiveRead = machine.phase else {
+                            return try cx.assert(false, "live read leaves phase awaitingLiveRead — \(label)")
                         }
+                    case .sendRefreshCommand:
                         try cx.assert(pre.connected, "send requires a connected device — \(label)")
-                        try cx.assert(pre.phase == .idle, "send requires an idle phase — \(label)")
+                        guard case .awaitingLiveRead(_, .refreshCommand) = pre.phase else {
+                            return try cx.assert(false, "send only from a refreshCommand live-read fallback — \(label)")
+                        }
+                        if case .liveFailed = event {
+                            // Live read failed: fallback to the verified B2 30 refresh.
+                        } else if case .tick = event {
+                            // Live read timed out: fallback to the verified B2 30 refresh.
+                        } else {
+                            try cx.assert(false, "send only after a live-read failure or timeout — \(label)")
+                        }
                         guard case .awaitingAck = machine.phase else {
                             return try cx.assert(false, "send moves to awaitingAck — \(label)")
-                        }
-                        if case .idle = event, let failed = pre.lastFailureAt,
-                           now < failed.addingTimeInterval(pre.config.failureBackoff) {
-                            try cx.assert(false, "idle refresh must respect failure backoff — \(label)")
                         }
                     case .readBattery:
                         try cx.assert(machine.connected, "read requires a connected device — \(label)")
@@ -332,6 +359,32 @@ final class TearPropertyTests: XCTestCase {
                         try cx.assert(effects.isEmpty, "stray read success has no effects — \(label)")
                         try cx.assert(machine.percent == pre.percent, "stray read success does not change percent — \(label)")
                         try cx.assert(machine.verified == pre.verified, "stray read success does not verify — \(label)")
+                    }
+                }
+                if case .liveSucceeded(let raw) = event {
+                    if case .awaitingLiveRead = pre.phase {
+                        try cx.assert(
+                            machine.percent == min(100, max(0, raw)),
+                            "live success clamps to 0...100 — \(label)"
+                        )
+                    } else {
+                        try cx.assert(effects.isEmpty, "stray live success has no effects — \(label)")
+                        try cx.assert(machine.percent == pre.percent, "stray live success does not change percent — \(label)")
+                        try cx.assert(machine.verified == pre.verified, "stray live success does not verify — \(label)")
+                    }
+                }
+                if case .liveFailed = event {
+                    if case .awaitingLiveRead = pre.phase {
+                        try cx.assert(!effects.isEmpty, "live failure in live phase must fall back or time out — \(label)")
+                    } else {
+                        try cx.assert(effects.isEmpty, "stray live failure has no effects — \(label)")
+                        try cx.assert(machine.phase == pre.phase, "stray live failure keeps the phase — \(label)")
+                    }
+                }
+                // Ticks may only trigger a fallback (already in awaitingLiveRead), never a fresh refresh.
+                if case .tick = event, case .sendRefreshCommand = effects.first {
+                    if case .awaitingLiveRead = pre.phase {} else {
+                        try cx.assert(false, "tick must never start a refresh from idle — \(label)")
                     }
                 }
 

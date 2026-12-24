@@ -127,7 +127,8 @@ is why automatic refresh is gated on the keyboard being awake.
 
 ## Feature modules (added 2026-12-24)
 
-`K10BatteryCore` (pure, tested): `BatteryAlertPolicy` (20%/10% alerts, +5% hysteresis,
+`K10BatteryCore` (pure, tested): `LiveBattery` (zero-drop live % guards/payloads, see
+`docs/battery-monitor.md`), `BatteryAlertPolicy` (20%/10% alerts, +5% hysteresis,
 once per discharge), `BatteryHistory` + `BatterySparkline` + `BatteryDrain` (24 h window,
 30 min minimum span, positive drain only), `IdleRefreshGate` adaptive threshold
 (2 min at ≤25%, else 5 min), `DisconnectNotificationPolicy` (opt-in, 60 s delay, once per
@@ -136,7 +137,8 @@ episode), `AsleepPolicy` (connected + idle ≥ auto-sleep timeout), `MenuBarDisp
 `KeepAwake` (K10 fingerprints, guard evaluation, byte writes, planned-writes/readback and
 post-restart verification).
 
-`K10Battery` shell: `BatteryNotifier` (UserNotifications: low-battery + disconnect
+`K10Battery` shell: `BatteryLiveReader` (feature 0x71/0x72 live percentage with guards,
+read-only), `BatteryNotifier` (UserNotifications: low-battery + disconnect
 notifications, `Refresh Now` action, foreground banners, Focus respected via default
 interruption level), `KeepAwakeController` (separate `IOHIDManager`, main-thread
 non-blocking steps: connect → version query → guard reads → planned 1–2 byte EEPROM writes
@@ -145,6 +147,16 @@ non-blocking steps: connect → version query → guard reads → planned 1–2 
 including hidden/None, sparkline menu item, Auto-sleep submenu with 4 radio choices +
 status line, Settings…). Reopening the app (`applicationShouldHandleReopen`) opens
 Settings, which is the way back when the menu bar item is hidden.
+
+### Refresh state machine (live-read first)
+
+`idle → awaitingLiveRead(deadline, fallback) → [liveReadSucceeded ⇒ publish + idle]` or
+live-read failure/timeout → fallback: `.refreshCommand` sends the verified `B2 30` refresh
+(manual/idle), `.readBattery` does the plain stored-report read (connect; never `B2 30`).
+The legacy `awaitingAck → awaitingReconnect/pendingReconnect → awaitingRead → idle` path is
+unchanged as the fallback. Manual Refresh Now and idle refresh are therefore instant and
+drop-free when the live guards match (they do on the analyzed firmware), and connect shows
+the fresh live percentage immediately.
 
 ### Keep Awake operation states
 

@@ -195,6 +195,40 @@ public enum KeepAwake {
 
     // MARK: Helpers
 
+    /// Feature 0x71 memory-read request: `[0x71, addr LE32, len, 0, checksum]`.
+    public static func memoryReadRequest(address: UInt32, length: Int) -> [UInt8]? {
+        guard length > 0, length <= 32 else { return nil }
+        var request: [UInt8] = [
+            0x71,
+            UInt8(address & 0xFF),
+            UInt8((address >> 8) & 0xFF),
+            UInt8((address >> 16) & 0xFF),
+            UInt8((address >> 24) & 0xFF),
+            UInt8(length),
+            0,
+        ]
+        request.append(checksum(request))
+        return request
+    }
+
+    /// Validate a feature 0x72 memory-read reply and return the payload bytes.
+    public static func parseMemoryReadResponse(
+        _ response: [UInt8],
+        size: Int,
+        address: UInt32,
+        length: Int
+    ) -> [UInt8]? {
+        guard length > 0, length <= 32, size >= length + 8, response.count >= size else { return nil }
+        guard response[0] == 0x72,
+              le32(response, 1) == address,
+              response[5] == UInt8(length),
+              response[6] == 0 else { return nil }
+        var sum = 0
+        for index in 0..<size { sum = (sum + Int(response[index])) & 0xFF }
+        guard sum == 0 else { return nil }
+        return Array(response[7..<(7 + length)])
+    }
+
     public static func le32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
         guard offset >= 0, offset + 4 <= bytes.count else { return 0 }
         return UInt32(bytes[offset])

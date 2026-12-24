@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private let publisher = PowerSourcePublisher()
     private let inputMonitoring = InputMonitoringController()
     private let notifier = BatteryNotifier()
+    private let liveReader = BatteryLiveReader()
     private let keepAwake = KeepAwakeController()
     private var idleGate = IdleRefreshGate(idleThreshold: AppConfig.idleRefreshDelay)
     private var alertPolicy: BatteryAlertPolicy
@@ -152,6 +153,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func apply(_ effects: [RefreshEffect]) {
         for effect in effects {
             switch effect {
+            case .readLiveBattery:
+                requestLiveBatteryRead()
             case .sendRefreshCommand:
                 // Any refresh (manual or idle) consumes the current idle period, so a manual
                 // refresh while already idle cannot be followed immediately by an idle refresh.
@@ -168,6 +171,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             }
         }
         render()
+    }
+
+    /// Zero-drop live percentage via the vendor maintenance memory read. Success completes
+    /// the refresh instantly; failure lets the state machine fall back (B2 30 on manual/idle,
+    /// plain stored-report read on connect).
+    private func requestLiveBatteryRead() {
+        liveReader.readLiveBattery { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let state):
+                self.log.info("live battery: \(state.livePercent, privacy: .public)% (cached report \(state.cachedPercent, privacy: .public)%)")
+                self.apply(self.state.liveReadSucceeded(state.livePercent, at: Date()))
+            case .failure(let failure):
+                self.log.info("live battery unavailable (\(failure.message, privacy: .public)); falling back")
+                self.apply(self.state.liveReadFailed(at: Date()))
+            }
+        }
     }
 
     // MARK: - Persistence

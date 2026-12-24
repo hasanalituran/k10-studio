@@ -16,6 +16,17 @@ enum KeepAwakeCLI {
         let finish: () -> Void = { CFRunLoopStop(CFRunLoopGetMain()) }
 
         switch mode {
+        case "--live-battery":
+            let reader = BatteryLiveReader()
+            reader.readLiveBattery { result in
+                switch result {
+                case .success(let state):
+                    log("live: ok live=\(state.livePercent) cached=\(state.cachedPercent)")
+                case .failure(let failure):
+                    log("live: FAILED \(failure) — \(failure.message)")
+                }
+                finish()
+            }
         case "--dump-ram":
             guard arguments.count >= 3,
                   let address = UInt32(arguments[1].replacingOccurrences(of: "0x", with: ""), radix: 16),

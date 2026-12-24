@@ -153,6 +153,48 @@ final class FeaturePropertyTests: XCTestCase {
         }
     }
 
+    func testLivePercentFormulaIsBoundedAndMonotonic() throws {
+        let gen = Gen.tuple(Gen.int(in: 1200...2200), Gen.int(in: 0...800))
+        try checkProperty(gen, testId: "liveBattery.percent.formula", maxRuns: 300) { cx, value in
+            let (average, delta) = value
+            let percent = LiveBattery.percent(forAverage: average)
+            let higher = LiveBattery.percent(forAverage: average + delta)
+            try cx.assert((0...100).contains(percent), "percent is in 0...100")
+            try cx.assert(percent <= higher, "percent is non-decreasing with the average")
+            if average <= LiveBattery.minADC { try cx.assert(percent == 0, "at or below min ADC is 0") }
+            if average >= LiveBattery.maxADC { try cx.assert(percent == 100, "at or above max ADC is 100") }
+        }
+    }
+
+    func testMemoryReadRequestAndResponseRoundTrip() throws {
+        let gen = Gen.tuple(Gen.int(in: 0...0x0FFFFFFF), Gen.int(in: 1...32), Gen.array(Gen.int(in: 0...255), minLength: 32, maxLength: 32))
+        try checkProperty(gen, testId: "liveBattery.memoryRead.roundTrip", maxRuns: 300) { cx, value in
+            let (addressInt, length, payloadInts) = value
+            let address = UInt32(addressInt)
+            guard let request = KeepAwake.memoryReadRequest(address: address, length: length) else {
+                return try cx.assert(false, "valid length must produce a request")
+            }
+            try cx.assert(request.count == 8, "request is 8 bytes")
+            try cx.assert(request[0] == 0x71, "request id is 0x71")
+            try cx.assert(request.reduce(0) { ($0 + Int($1)) & 0xFF } == 0, "request checksum balances")
+            try cx.assert(KeepAwake.le32(request, 1) == address, "address is little-endian at offset 1")
+            try cx.assert(Int(request[5]) == length, "length byte matches")
+            let payload: [UInt8] = payloadInts.prefix(length).map { UInt8($0) }
+            var response: [UInt8] = [0x72, request[1], request[2], request[3], request[4], UInt8(length), 0] + payload
+            response.append(KeepAwake.checksum(response))
+            try cx.assert(
+                KeepAwake.parseMemoryReadResponse(response, size: response.count, address: address, length: length) == payload,
+                "a well-formed reply parses back to the payload"
+            )
+            var corrupted = response
+            corrupted[7] ^= 0xFF
+            try cx.assert(
+                KeepAwake.parseMemoryReadResponse(corrupted, size: corrupted.count, address: address, length: length) == nil,
+                "a corrupted reply is rejected"
+            )
+        }
+    }
+
     // MARK: Alert policy
 
     func testAlertPolicyOncePerDischargeInvariants() throws {

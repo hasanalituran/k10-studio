@@ -176,6 +176,9 @@ guard values, payloads and the approval-gated write sequence live in
 
 ## Live battery percentage (zero-drop, ROM read) — verified 2026-12-25
 
+> Full reference with object maps, disassembly notes, formula checks and app integration:
+> [`battery-monitor.md`](battery-monitor.md).
+
 The CYW20730 **mask ROM** (`0x00000000+`) can be read through the same feature
 `0x71`/`0x72` memory-read helper used for RAM/EEPROM (e.g. `0x0004c2f4` returns the
 battery-service vtable; 32-byte chunks). ROM strings identify `hidd/app/hidbattmonitor.cpp`
