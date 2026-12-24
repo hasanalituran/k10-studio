@@ -47,6 +47,8 @@ All notable changes to this project are documented here. The format follows
   reads never fall back to `B2 30`; the idle/awake/backoff hooks now only protect the
   `B2 30` fallback path. Removed the "Updated: …" line from the verified connected menu
   state (stale "Last known/Last seen" lines remain for unverified states).
+- Removed the transient "Refreshing battery…" menu note (an open menu never re-rendered,
+  so the note looked stuck after the menu-open live refresh).
 - Auto-sleep restart timeout (keyboard asleep after the restart) no longer shows a modal:
   the menu/Settings show "waiting for the keyboard to wake to verify" and the state is
   confirmed read-only on the next connect.

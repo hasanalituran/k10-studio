@@ -139,7 +139,7 @@ final class BatteryPresentationStateTests: XCTestCase {
             snap(percent: 84, age: 120, verified: true, refreshing: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
             status: "Keychron K10 — 84%", detail: nil,
-            note: "Refreshing battery…"
+            note: nil
         )
     }
 
@@ -152,12 +152,12 @@ final class BatteryPresentationStateTests: XCTestCase {
         )
     }
 
-    func testNamedStateRefreshingWinsOverFailure() {
+    func testNamedStateRefreshingShowsNoFailureNote() {
         expect(
             snap(percent: 84, age: 120, verified: true, refreshing: true, failure: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
             status: "Keychron K10 — 84%", detail: nil,
-            note: "Refreshing battery…"
+            note: nil
         )
     }
 
@@ -236,7 +236,7 @@ final class BatteryPresentationStateTests: XCTestCase {
                                         XCTAssertEqual(p.statusLine, "Keychron K10 — \(percent)%")
                                         XCTAssertNil(p.detailLine)
                                         if refreshing {
-                                            XCTAssertEqual(p.note, "Refreshing battery…")
+                                            XCTAssertNil(p.note)
                                         } else if failure {
                                             XCTAssertEqual(p.note, "Couldn't refresh — try Refresh Now")
                                         } else {

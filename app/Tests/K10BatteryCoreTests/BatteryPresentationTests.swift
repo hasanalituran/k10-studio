@@ -79,7 +79,7 @@ final class BatteryPresentationTests: XCTestCase {
             snapshot(percent: 80, updatedAt: now, isRefreshing: true),
             now: now
         )
-        XCTAssertEqual(refreshing.note, "Refreshing battery…")
+        XCTAssertNil(refreshing.note)
         XCTAssertEqual(refreshing.title, "80%")
         XCTAssertFalse(refreshing.isDimmed)
 

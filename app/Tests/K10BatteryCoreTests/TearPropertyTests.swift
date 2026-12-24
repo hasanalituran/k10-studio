@@ -180,7 +180,7 @@ final class TearPropertyTests: XCTestCase {
                 try cx.assert(menu.statusLine == "Keychron K10 — \(percent)%", "verified status line")
                 try cx.assert(menu.detailLine == nil, "verified menu has no Updated detail line")
                 if input.isRefreshing {
-                    try cx.assert(menu.note == "Refreshing battery…", "refreshing note")
+                    try cx.assert(menu.note == nil, "refreshing shows no note")
                 } else if input.failure {
                     try cx.assert(menu.note == "Couldn't refresh — try Refresh Now", "failure note")
                 } else {

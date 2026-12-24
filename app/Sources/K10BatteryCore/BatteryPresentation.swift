@@ -118,7 +118,9 @@ public enum BatteryPresentation {
         if snapshot.verified, let percent = snapshot.percent, snapshot.updatedAt != nil {
             let note: String?
             if snapshot.isRefreshing {
-                note = "Refreshing battery…"
+                // Live reads are near-instant; never flash a "refreshing" note in the menu
+                // (an open menu does not re-render, so a transient note would look stuck).
+                note = nil
             } else if snapshot.failure {
                 note = "Couldn't refresh — try Refresh Now"
             } else if snapshot.isAsleep {
