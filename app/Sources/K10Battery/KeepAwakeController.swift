@@ -38,7 +38,7 @@ final class KeepAwakeController {
             case .enableFailed: return "The keyboard did not accept the maintenance enable command."
             case .writeFailed: return "The keyboard did not accept the setting write."
             case .readbackFailed: return "The saved setting could not be verified; nothing was restarted."
-            case .restartTimeout: return "The keyboard did not come back after the restart."
+            case .restartTimeout: return "The keyboard did not reconnect in time — it may be asleep. Press a key to wake it; the setting is checked again when it connects."
             case .deviceChanged: return "A different device appeared after the restart."
             case .verificationFailed(let failure):
                 return "The setting could not be verified after restart: \(failure.message)"
@@ -54,7 +54,7 @@ final class KeepAwakeController {
 
     private let log = Logger(subsystem: AppConfig.logSubsystem, category: "keep-awake")
     private let versionTimeout: TimeInterval = 2.0
-    private let reconnectTimeout: TimeInterval = 23
+    private let reconnectTimeout: TimeInterval = 45
     private let reconnectPollInterval: TimeInterval = 0.3
 
     private(set) var isBusy = false

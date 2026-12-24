@@ -1,7 +1,8 @@
 # Keep Awake (K10 auto-sleep toggle) — design & approval gate
 
-Status: **DESIGN — no keyboard write has been performed.** Every probe so far has been
-read-only (`B2 25` version query and feature `0x71`/`0x72` memory reads).
+Status: **IMPLEMENTED & VERIFIED LIVE (2026-12-24).** Every probe before the user-approved
+write was read-only (`B2 25` version query and feature `0x71`/`0x72` memory reads). The
+approved write test and its results are recorded under "Live verification" at the end.
 
 ## Goal
 
@@ -95,8 +96,10 @@ operation at a time, same HID connection/serial; pause idle refresh while mutati
    `verificationFailed`; do **not** retry automatically.
 5. **Restart module**: `SetReport(feature, 0x75, [0x75, 0, 0, 0, 0, 0, 0, 0x8b], 8)`. The
    acknowledgement may be lost; success is never inferred from this call.
-6. **Wait for reconnect** (up to 23 s, polling every ~0.3 s; same serial only). Once
-   reconnected:
+6. **Wait for reconnect** (up to 45 s, polling every ~0.3 s; same serial only). A wake
+   keyboard reattaches in a few seconds; when the keyboard was asleep at restart time the
+   module waits for a key press (observed ~47 s after the restart command; the app also
+   re-checks the state read-only on the next attach). Once reconnected:
    - version query exact match;
    - guard fingerprints still match (module rebooted into the same firmware);
    - app object pointer at `0x200414` → vtable `0x208d5c`; live byte `+0x124 == desired`;
@@ -107,8 +110,10 @@ operation at a time, same HID connection/serial; pause idle refresh while mutati
    closes the old `IOHIDManager` and opens a new one for verification, and the normal
    battery reader reattaches. Battery snapshot after restart is read via plain report 3.
 
-Timeout: whole mutation bounded (~35 s); once step 2 starts, any uncertain outcome is
-reported as failure and never retried in the same operation. A manual retry is allowed only
+Timeout: once step 2 starts, an uncertain outcome is reported as failure and never retried
+in the same operation. A reconnect timeout after a successful readback means the keyboard
+is probably asleep (the setting is already saved; the attach handler re-verifies it
+read-only when the keyboard comes back). A manual retry is allowed only
 after read-only verification shows the state did not change.
 
 ## Failure / risk analysis
@@ -151,12 +156,39 @@ after read-only verification shows the state did not change.
   Report actual results; if anything is unexpected, stop and leave the keyboard in a
   verified state.
 
+
+## Live verification (2026-12-24)
+
+Approved by the user and executed through `KeepAwakeCLI` (`--keep-awake-on` /
+`--keep-awake-off`), which calls the same `KeepAwakeController` as the app.
+
+- Pre-check (read-only): `live=0x55 saved=0x00 timerMode=0 autoSleep=true appObj=0x20c86c
+  maint=0x20cb1c`.
+- **Keep Awake ON** (`--keep-awake-on`): guards passed; feature `0x70` enable; feature
+  `0x74` wrote `0xaa` to `0x7e74`; EEPROM readback showed only the sleep byte changed;
+  feature `0x75` restarted the module. The keyboard was asleep at that moment, so it only
+  reattached after waking (~47 s after the restart command) — beyond the original 23 s
+  verification window, which reported `restartTimeout`. A fresh read-only query after
+  reconnect showed `live=0xaa saved=0xaa timerMode=0 keepAwake=true autoSleep=false`, so
+  the write, readback and post-reboot load were all confirmed.
+- **Keep Awake OFF** (`--keep-awake-off`, reconnect window widened to 45 s):
+  `set off: ok changed=true elapsed=41.1s live=0x55 saved=0x55 timerMode=0 keepAwake=false
+  autoSleep=true`. Bluetooth log: ACL down 22:55:38.759 → back 22:56:08.570 (~30 s) →
+  HID ready 22:56:08.784.
+- Final state: auto-sleep ON (10 min), `live=0x55`, saved `0x7e74=0x55`, timer mode 0;
+  every readback confirmed the other 31 EEPROM window bytes were unchanged.
+- Lesson: when the keyboard is asleep at restart time the module waits for a key press
+  before reattaching. The app uses a 45 s reconnect window and its attach handler re-queries
+  the state read-only, so a late wake still confirms the setting and updates the UI.
+
 ## Approval checklist
 
-- [ ] Approve writing exactly one EEPROM byte (`0x7e74`) via feature `0x74`, restarting the
+- [x] Approve writing exactly one EEPROM byte (`0x7e74`) via feature `0x74`, restarting the
       Bluetooth module via `0x75`, and verifying the result (live + saved) after reconnect.
-- [ ] Understand the battery trade-off of Keep Awake and that the setting is shared with
+      (approved 2026-12-24)
+- [x] Understand the battery trade-off of Keep Awake and that the setting is shared with
       the keyboard's `Fn+S+O` shortcut.
-- [ ] Approve leaving the keyboard in the verified requested state after the test.
+- [x] Approve leaving the keyboard in the verified requested state after the test.
 
-**No write is performed until the user explicitly approves this document.**
+**No further write is performed without user action (the Keep Awake toggle + confirmation
+dialog).**

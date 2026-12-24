@@ -1,0 +1,89 @@
+import Foundation
+import K10BatteryCore
+
+/// Headless entry points for exercising `KeepAwakeController` from the command line:
+/// `--keep-awake-state` (read-only), `--keep-awake-on`, `--keep-awake-off`.
+/// Results are written to `/tmp/k10-keep-awake.log`; the process exits when done.
+enum KeepAwakeCLI {
+    private static let logPath = "/tmp/k10-keep-awake.log"
+
+    static func run(mode: String) {
+        try? FileManager.default.removeItem(atPath: logPath)
+        log("mode: \(mode)")
+        let controller = KeepAwakeController()
+        let finish: () -> Void = { CFRunLoopStop(CFRunLoopGetMain()) }
+
+        switch mode {
+        case "--keep-awake-state":
+            controller.readState { result in
+                switch result {
+                case .success(let state):
+                    log(describe("state: ok", state))
+                case .failure(let failure):
+                    log("state: FAILED \(failure) — \(failure.message)")
+                }
+                finish()
+            }
+        case "--keep-awake-on":
+            set(controller, on: true, finish: finish)
+        case "--keep-awake-off":
+            set(controller, on: false, finish: finish)
+        default:
+            log("unknown mode")
+            finish()
+        }
+        CFRunLoopRun()
+    }
+
+    private static func set(_ controller: KeepAwakeController, on: Bool, finish: @escaping () -> Void) {
+        let started = Date()
+        controller.setKeepAwake(on) { result in
+            let elapsed = Date().timeIntervalSince(started)
+            let name = on ? "on" : "off"
+            switch result {
+            case .success(let operation):
+                log(String(
+                    format: "set %@: ok changed=%@ elapsed=%.1fs %@",
+                    name,
+                    operation.changed ? "true" : "false",
+                    elapsed,
+                    describe("", operation.state)
+                ))
+            case .failure(let failure):
+                log(String(
+                    format: "set %@: FAILED %@ — %@ elapsed=%.1fs",
+                    name,
+                    String(describing: failure),
+                    failure.message,
+                    elapsed
+                ))
+            }
+            finish()
+        }
+    }
+
+    private static func describe(_ prefix: String, _ state: KeepAwakeReadState) -> String {
+        String(
+            format: "%@ live=0x%02x saved=0x%02x timerMode=%u keepAwake=%@ autoSleep=%@ appObj=0x%08x maint=0x%08x",
+            prefix,
+            state.live,
+            state.saved,
+            state.timerMode,
+            state.keepAwake ? "true" : "false",
+            state.autoSleepEnabled ? "true" : "false",
+            state.appObjectAddress,
+            state.maintenanceObjectAddress
+        )
+    }
+
+    private static func log(_ line: String) {
+        let text = line + "\n"
+        if let handle = FileHandle(forWritingAtPath: logPath) {
+            handle.seekToEndOfFile()
+            handle.write(text.data(using: .utf8)!)
+            try? handle.close()
+        } else {
+            try? text.write(toFile: logPath, atomically: true, encoding: .utf8)
+        }
+    }
+}

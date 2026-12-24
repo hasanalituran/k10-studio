@@ -1,5 +1,10 @@
 import AppKit
 
+if let mode = CommandLine.arguments.first(where: { $0.hasPrefix("--keep-awake") }) {
+    KeepAwakeCLI.run(mode: mode)
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

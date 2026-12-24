@@ -31,7 +31,12 @@ All notable changes to this project are documented here. The format follows
   timer mode) and a confirmation-gated toggle that writes the keyboard's setting via the
   vendor maintenance protocol (`0x70` enable, `0x74` single-byte EEPROM write `0x7e74`,
   `0x75` restart) with K10 firmware fingerprints, readback, post-reconnect verification
-  and no automatic retry. Design and evidence: `docs/keep-awake-design.md`.
+  and no automatic retry. Verified live on 2026-12-24: Keep Awake ON (`0xaa`) and OFF
+  (`0x55`) both confirmed from fresh post-reboot reads; reconnect window 45 s because a
+  sleeping keyboard reattaches only after waking. Design and evidence:
+  `docs/keep-awake-design.md`.
+- Headless `--keep-awake-state`, `--keep-awake-on`, `--keep-awake-off` diagnostic modes for
+  the app binary (results in `/tmp/k10-keep-awake.log`).
 - Core modules: `BatteryAlertPolicy`, `BatteryHistory`/`BatterySparkline`/`BatteryDrain`,
   adaptive `IdleRefreshGate`, `DisconnectNotificationPolicy`, `AsleepPolicy`,
   `MenuBarDisplayMode`, and `KeepAwake` protocol guards/payloads.
