@@ -50,12 +50,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         button.appearsDisabled = presentation.isDimmed
 
         let title = " " + presentation.title
-        let color: NSColor = presentation.isLow ? .systemRed : .labelColor
-        button.attributedTitle = NSAttributedString(
-            string: title,
-            attributes: [.foregroundColor: color, .font: NSFont.menuBarFont(ofSize: 0)]
-        )
-        button.contentTintColor = presentation.isLow ? .systemRed : nil
+        if presentation.isLow {
+            button.attributedTitle = NSAttributedString(
+                string: title,
+                attributes: [.foregroundColor: NSColor.systemRed]
+            )
+            button.contentTintColor = .systemRed
+        } else {
+            // Plain title lets macOS apply the menu bar's active/inactive (other display)
+            // dimming and vibrancy. An explicit attributed foreground color stays bright.
+            button.title = title
+            button.contentTintColor = nil
+        }
         button.toolTip = tooltip
     }
 
