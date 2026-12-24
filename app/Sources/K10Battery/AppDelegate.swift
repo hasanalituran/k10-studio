@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var keepAwakeTimerMode: UInt8?
     private var keepAwakeQueryInFlight = false
     private var keepAwakePromptOpen = false
+    private var autoSleepPendingVerification = false
+    private var lastAutoRefreshAt: Date?
     private var menuController: StatusMenuController!
     private var settingsWindow: SettingsWindowController?
     private var settingsStore: SettingsStore?
@@ -59,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             onToggleLogin: { [weak self] in self?.toggleLogin() },
             onOpenInputMonitoring: { [weak self] in self?.inputMonitoring.openSettings() },
             onSelectAutoSleep: { [weak self] setting in self?.autoSleepSelected(setting) },
+            onMenuWillOpen: { [weak self] in self?.menuWillOpen() },
             onOpenSettings: { [weak self] in self?.openSettings() },
             onQuit: { [weak self] in self?.quit() }
         )
@@ -131,10 +134,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             notifier.postDisconnect(lastPercent: state.percent, lastUpdated: state.updatedAt)
         }
         apply(state.tick(at: now))
+        maybeAutoLiveRefresh(at: now)
+    }
+
+    /// Periodic zero-drop live refresh (every 60 s while connected). Never sends B2 30, so it
+    /// is safe during active use and does not need the idle/awake gating used by the legacy
+    /// fallback path.
+    private func maybeAutoLiveRefresh(at now: Date) {
+        guard state.connected, case .idle = state.phase else { return }
+        guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
+        guard !AwayDetector.isAwayFromMac() else { return }
+        if let last = lastAutoRefreshAt, now.timeIntervalSince(last) < AppConfig.autoRefreshInterval { return }
+        lastAutoRefreshAt = now
+        apply(state.requestRefresh(.auto, at: now))
+    }
+
+    /// Opening the menu kicks a live refresh so the displayed value is current.
+    private func menuWillOpen() {
+        guard state.connected, case .idle = state.phase, !keepAwake.isBusy, !keepAwakePromptOpen else { return }
+        lastAutoRefreshAt = Date()
+        apply(state.requestRefresh(.auto, at: Date()))
     }
 
     private func refreshNow() {
         guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
+        lastAutoRefreshAt = Date()
         apply(state.requestRefresh(.manual, at: Date()))
     }
 
@@ -302,7 +326,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         AutoSleepViewState(
             setting: currentAutoSleepSetting(),
             isBusy: keepAwake.isBusy,
-            canChange: state.connected && !isRefreshing && !keepAwake.isBusy
+            canChange: state.connected && !isRefreshing && !keepAwake.isBusy,
+            pendingVerification: autoSleepPendingVerification
         )
     }
 
@@ -326,6 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func applyKeepAwakeState(_ readState: KeepAwakeReadState) {
         keepAwakeAutoSleep = readState.autoSleepEnabled
         keepAwakeTimerMode = readState.timerMode
+        autoSleepPendingVerification = false
         persistKeepAwakeState()
     }
 
@@ -373,8 +399,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
                 self.applyKeepAwakeState(operation.state)
             case .failure(let failure):
                 self.log.error("auto-sleep failed: \(failure.message, privacy: .public)")
-                self.render()
-                self.presentKeepAwakeFailure(failure)
+                if failure == .restartTimeout {
+                    // Write+readback already succeeded; the keyboard is just asleep after the
+                    // restart. Wait for the next connect to verify — no modal, no retry.
+                    self.autoSleepPendingVerification = true
+                    self.render()
+                } else {
+                    self.render()
+                    self.presentKeepAwakeFailure(failure)
+                }
             }
             self.queryKeepAwakeState()
             self.render()
@@ -444,6 +477,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         log.info("device attached")
         disconnectPolicy.deviceAttached()
         notifier.removeDisconnectNotification()
+        lastAutoRefreshAt = Date()
         apply(state.deviceAttached(at: Date()))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             self?.queryKeepAwakeState()

@@ -23,17 +23,19 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   Device" command the official OTA tool sends. The module acknowledges (`B1 30 01`),
   reboots ~5.6 s later, drops Bluetooth briefly and reconnects (~0.4 s while awake); the
   next read returns a freshly measured percentage.
-- Refresh triggers:
-  - **Refresh Now** in the menu (always available while connected; instant live read,
-    falling back to `B2 30` only if needed).
-  - **Idle refresh:** once you have been completely idle (no keyboard or mouse input
-    system-wide) for 5 minutes — or **2 minutes when the last known battery is 25% or
-    below** — the session is unlocked, and the keyboard is awake (last activity/attach
-    within 8 min), one refresh runs. Any input resets the idle timer. (Zero-drop live
-    reads are harmless; the gate also covers the fallback `B2 30` path, whose ~5.6 s reboot
+- Refresh triggers (all live reads are zero-drop and safe mid-typing):
+  - **Periodic live refresh:** every 60 seconds while the keyboard is connected.
+  - **Menu open:** opening the menu kicks a live refresh so the value is current.
+  - **Refresh Now** in the menu (instant live read; falls back to `B2 30` only if the
+    live read is unavailable).
+  - **Connect/launch:** live read first; if that fails, a plain `GetReport(3)` read (never
+    `B2 30`, no blip).
+  - **Legacy fallback path** (only when the live read is unavailable, e.g. different
+    firmware): idle refresh after 5 minutes — or 2 minutes when the last known battery is
+    25% or below — of complete system idle while unlocked and the keyboard is awake, with
+    a 120 s failure backoff; manual Refresh Now always works. (Zero-drop live reads no
+    longer need this gating; it exists for the fallback `B2 30` path whose ~5.6 s reboot
     fuse cannot be cancelled.)
-  - **Connect/launch:** tries the live read first; if that fails, a plain `GetReport(3)`
-    read (never `B2 30`, no blip).
 - **Why not while locked:** macOS denies HID writes to the keyboard while the screen is
   locked (`kIOReturnNotPermitted`), so lock-time refresh is suppressed and such an error
   is deferred without marking a failure.
@@ -41,10 +43,10 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   Fallback `B2 30` = ~10.6 s when the keyboard is awake (0.2 s ack, 5.6 s fuse, 0.4 s
   reconnect, 4.6 s first read after module boot); if the keyboard has auto-slept, the
   module waits for a key press before reattaching.
-- **Connect/disconnect hooks:** when the keyboard connects (e.g. turned on) the app
-  performs a plain `GetReport(3)` read — no refresh command, no blip. The keyboard
-  measures its battery at power-on, so that value is fresh. On disconnect the menu
-  value dims and the Batteries entry is withdrawn after a 10 s grace.
+- **Connect/disconnect hooks:** when the keyboard connects (e.g. turned on) the app tries
+  the zero-drop live read; if the live guards don't match it falls back to a plain
+  `GetReport(3)` read — never `B2 30` on connect, no blip. On disconnect the menu value
+  dims and the Batteries entry is withdrawn after a 10 s grace.
 - The app tracks keyboard HID activity timestamps (report IDs 1/2/12/17; content
   never inspected) to know whether the keyboard is awake (last activity/attach
   within 8 min, inside its 10-min auto-sleep window).
@@ -107,8 +109,8 @@ open "/Applications/K10 Battery.app"
 
 On first launch macOS opens the Input Monitoring pane; enable **K10 Battery**
 (accept *Quit & Reopen* if prompted). The menu bar item then shows the battery
-icon and percentage (red at ≤20%). Click it for status, updated time, battery history,
-**Refresh Now**, **Keep Awake**, **Settings…**, **Launch at Login**, and **Quit**.
+icon and percentage (red at ≤20%). Click it for status, battery history,
+**Refresh Now**, **Auto-sleep**, **Settings…**, **Launch at Login**, and **Quit**.
 
 Tests:
 

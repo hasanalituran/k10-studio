@@ -178,10 +178,7 @@ final class TearPropertyTests: XCTestCase {
                 try cx.assert(menu.isLow == (percent <= 20), "low only at 20% or below")
                 try cx.assert(!menu.isDimmed, "verified connected value is not dimmed")
                 try cx.assert(menu.statusLine == "Keychron K10 — \(percent)%", "verified status line")
-                try cx.assert(
-                    menu.detailLine?.hasPrefix("Updated: ") == true,
-                    "verified detail line starts with Updated:"
-                )
+                try cx.assert(menu.detailLine == nil, "verified menu has no Updated detail line")
                 if input.isRefreshing {
                     try cx.assert(menu.note == "Refreshing battery…", "refreshing note")
                 } else if input.failure {
@@ -210,6 +207,7 @@ final class TearPropertyTests: XCTestCase {
         case activity
         case manual
         case idle
+        case auto
         case ack
         case commandFailed
         case readSucceeded(Int)
@@ -227,7 +225,7 @@ final class TearPropertyTests: XCTestCase {
 
         var isLiveRequest: Bool {
             switch self {
-            case .manual, .idle, .attach: return true
+            case .manual, .idle, .auto, .attach: return true
             default: return false
             }
         }
@@ -244,6 +242,7 @@ final class TearPropertyTests: XCTestCase {
         Gen.constant(.activity),
         Gen.constant(.manual),
         Gen.constant(.idle),
+        Gen.constant(.auto),
         Gen.constant(.ack),
         Gen.constant(.commandFailed),
         Gen.int(in: -10...140).map { SMEvent.readSucceeded($0) },
@@ -281,6 +280,9 @@ final class TearPropertyTests: XCTestCase {
                 case .idle:
                     now = now.addingTimeInterval(0.25)
                     effects = machine.requestRefresh(.idle, at: now)
+                case .auto:
+                    now = now.addingTimeInterval(0.25)
+                    effects = machine.requestRefresh(.auto, at: now)
                 case .ack:
                     now = now.addingTimeInterval(0.25)
                     effects = machine.refreshAckReceived(at: now)
@@ -374,9 +376,14 @@ final class TearPropertyTests: XCTestCase {
                     }
                 }
                 if case .liveFailed = event {
-                    if case .awaitingLiveRead = pre.phase {
+                    switch pre.phase {
+                    case .awaitingLiveRead(_, .none):
+                        try cx.assert(effects.isEmpty, "auto live failure has no effects — \(label)")
+                        try cx.assert(machine.phase == .idle, "auto live failure returns to idle — \(label)")
+                        try cx.assert(!machine.failure, "auto live failure is not a failure — \(label)")
+                    case .awaitingLiveRead:
                         try cx.assert(!effects.isEmpty, "live failure in live phase must fall back or time out — \(label)")
-                    } else {
+                    default:
                         try cx.assert(effects.isEmpty, "stray live failure has no effects — \(label)")
                         try cx.assert(machine.phase == pre.phase, "stray live failure keeps the phase — \(label)")
                     }

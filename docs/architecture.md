@@ -152,11 +152,16 @@ Settings, which is the way back when the menu bar item is hidden.
 
 `idle → awaitingLiveRead(deadline, fallback) → [liveReadSucceeded ⇒ publish + idle]` or
 live-read failure/timeout → fallback: `.refreshCommand` sends the verified `B2 30` refresh
-(manual/idle), `.readBattery` does the plain stored-report read (connect; never `B2 30`).
-The legacy `awaitingAck → awaitingReconnect/pendingReconnect → awaitingRead → idle` path is
-unchanged as the fallback. Manual Refresh Now and idle refresh are therefore instant and
-drop-free when the live guards match (they do on the analyzed firmware), and connect shows
-the fresh live percentage immediately.
+(manual/idle), `.readBattery` does the plain stored-report read (connect; never `B2 30`),
+`.none` returns quietly to idle (periodic / menu-open auto refresh; never `B2 30`). The
+legacy `awaitingAck → awaitingReconnect/pendingReconnect → awaitingRead → idle` path is
+unchanged as the fallback. Triggers: attach/connect, periodic auto every 60 s while
+connected, menu open, manual Refresh Now, and the legacy idle-gated trigger (which only
+matters when the live read fails). Manual Refresh Now and auto refresh are instant and
+drop-free when the live guards match, and connect shows the fresh live percentage
+immediately. The idle/awake/backoff hooks now protect only the `B2 30` fallback path. The
+verified connected menu state no longer shows an "Updated: …" line (values refresh every
+minute + on menu open); the unverified "Last known/Last seen" lines remain.
 
 ### Keep Awake operation states
 

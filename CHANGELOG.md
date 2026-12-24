@@ -42,6 +42,14 @@ All notable changes to this project are documented here. The format follows
   auto-sleep, status symbol, shorter footnotes.
 - EEPROM survey: the module's 255-byte storage map (sleep enable, timer mode, selector and
   three per-Bluetooth-channel 38-byte state records; the app only reads the records).
+- Refresh cadence with zero-drop live reads: periodic live refresh every 60 s while
+  connected + a live refresh when the menu opens (plus attach and Refresh Now). Auto live
+  reads never fall back to `B2 30`; the idle/awake/backoff hooks now only protect the
+  `B2 30` fallback path. Removed the "Updated: …" line from the verified connected menu
+  state (stale "Last known/Last seen" lines remain for unverified states).
+- Auto-sleep restart timeout (keyboard asleep after the restart) no longer shows a modal:
+  the menu/Settings show "waiting for the keyboard to wake to verify" and the state is
+  confirmed read-only on the next connect.
 - Zero-drop live battery refresh: `BatteryLiveReader` reads the ROM battery monitor's live
   percentage (battery object `+0x14`) over feature `0x71`/`0x72` in milliseconds with no
   reboot and no Bluetooth drop, guarded by firmware fingerprints; refresh state machine

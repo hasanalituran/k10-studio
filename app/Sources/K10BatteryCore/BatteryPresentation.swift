@@ -115,7 +115,7 @@ public enum BatteryPresentation {
             )
         }
 
-        if snapshot.verified, let percent = snapshot.percent, let updatedAt = snapshot.updatedAt {
+        if snapshot.verified, let percent = snapshot.percent, snapshot.updatedAt != nil {
             let note: String?
             if snapshot.isRefreshing {
                 note = "Refreshing battery…"
@@ -132,7 +132,7 @@ public enum BatteryPresentation {
                 isLow: percent <= 20,
                 isDimmed: false,
                 statusLine: "Keychron K10 — \(percent)%",
-                detailLine: "Updated: \(relativeTime(from: updatedAt, to: now))",
+                detailLine: nil,
                 note: note
             )
         }

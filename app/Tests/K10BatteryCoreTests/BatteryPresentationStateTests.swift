@@ -122,7 +122,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago", note: nil
+            status: "Keychron K10 — 84%", detail: nil, note: nil
         )
     }
 
@@ -130,7 +130,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 10, age: 5, verified: true),
             title: "10%", icon: "battery.0", low: true, dimmed: false,
-            status: "Keychron K10 — 10%", detail: "Updated: just now", note: nil
+            status: "Keychron K10 — 10%", detail: nil, note: nil
         )
     }
 
@@ -138,7 +138,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true, refreshing: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago",
+            status: "Keychron K10 — 84%", detail: nil,
             note: "Refreshing battery…"
         )
     }
@@ -147,7 +147,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true, failure: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago",
+            status: "Keychron K10 — 84%", detail: nil,
             note: "Couldn't refresh — try Refresh Now"
         )
     }
@@ -156,7 +156,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true, refreshing: true, failure: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago",
+            status: "Keychron K10 — 84%", detail: nil,
             note: "Refreshing battery…"
         )
     }
@@ -234,7 +234,7 @@ final class BatteryPresentationStateTests: XCTestCase {
                                         XCTAssertEqual(p.isLow, percent <= 20)
                                         XCTAssertFalse(p.isDimmed)
                                         XCTAssertEqual(p.statusLine, "Keychron K10 — \(percent)%")
-                                        XCTAssertTrue(p.detailLine?.hasPrefix("Updated: ") ?? false)
+                                        XCTAssertNil(p.detailLine)
                                         if refreshing {
                                             XCTAssertEqual(p.note, "Refreshing battery…")
                                         } else if failure {

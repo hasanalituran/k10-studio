@@ -13,12 +13,12 @@ enum KeepAwakeCLI {
         try? FileManager.default.removeItem(atPath: logPath)
         log("mode: \(arguments.joined(separator: " "))")
         let controller = KeepAwakeController()
+        let liveReader = BatteryLiveReader()
         let finish: () -> Void = { CFRunLoopStop(CFRunLoopGetMain()) }
 
         switch mode {
         case "--live-battery":
-            let reader = BatteryLiveReader()
-            reader.readLiveBattery { result in
+            liveReader.readLiveBattery { result in
                 switch result {
                 case .success(let state):
                     log("live: ok live=\(state.livePercent) cached=\(state.cachedPercent)")

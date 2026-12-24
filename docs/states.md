@@ -111,7 +111,8 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Battery**.
 - `idle → awaitingLiveRead(deadline +3 s, fallback) → liveReadSucceeded ⇒ publish power
   source + idle` (zero-drop, milliseconds). Timeout/failure → fallback: `.refreshCommand`
   (manual/idle) enters `awaitingAck…` (`B2 30` path); `.readBattery` (connect) enters
-  `awaitingRead` (plain stored report, never `B2 30`). `refreshDeferred` returns to idle
+  `awaitingRead` (plain stored report, never `B2 30`); `.none` (auto: periodic every 60 s,
+  menu open) returns quietly to idle with no failure/backoff and never sends `B2 30`. `refreshDeferred` returns to idle
   without failure from any in-flight phase; `deviceDetached` in `awaitingLiveRead` moves to
   `pendingReconnect`; stray live/stored callbacks outside their phase are ignored.
 - Guards for trusting the live byte: version reply, app object pointer/vtable, battery

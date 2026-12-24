@@ -18,6 +18,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onToggleLogin: () -> Void
     private let onOpenInputMonitoring: () -> Void
     private let onSelectAutoSleep: (AutoSleepSetting) -> Void
+    private let onMenuWillOpen: () -> Void
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
 
@@ -28,6 +29,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onToggleLogin: @escaping () -> Void,
         onOpenInputMonitoring: @escaping () -> Void,
         onSelectAutoSleep: @escaping (AutoSleepSetting) -> Void,
+        onMenuWillOpen: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -36,6 +38,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onToggleLogin = onToggleLogin
         self.onOpenInputMonitoring = onOpenInputMonitoring
         self.onSelectAutoSleep = onSelectAutoSleep
+        self.onMenuWillOpen = onMenuWillOpen
         self.onOpenSettings = onOpenSettings
         self.onQuit = onQuit
         super.init()
@@ -88,6 +91,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        // Kick a zero-drop live refresh so the battery is current while the menu is open.
+        onMenuWillOpen()
         rebuild(menu)
     }
 

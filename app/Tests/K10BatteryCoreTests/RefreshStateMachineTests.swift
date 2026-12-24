@@ -169,6 +169,71 @@ final class RefreshStateMachineTests: XCTestCase {
         XCTAssertEqual(m.requestRefresh(.manual, at: retry), [.readLiveBattery])
     }
 
+    func testAutoRefreshLiveHappyPath() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.auto, at: start), [.readLiveBattery])
+        XCTAssertEqual(m.phase, .awaitingLiveRead(deadline: start.addingTimeInterval(3), fallback: .none))
+        XCTAssertEqual(m.tick(at: start.addingTimeInterval(1)), [])
+        let liveAt = start.addingTimeInterval(0.05)
+        XCTAssertEqual(m.liveReadSucceeded(73, at: liveAt), [.publishPowerSource(percent: 73)])
+        XCTAssertEqual(m.phase, .idle)
+        XCTAssertTrue(m.verified)
+        XCTAssertFalse(m.failure)
+        XCTAssertEqual(m.lastRefreshAt, liveAt)
+    }
+
+    func testAutoRefreshFailureIsQuietAndNeverSendsRefreshCommand() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.auto, at: start), [.readLiveBattery])
+        XCTAssertEqual(m.liveReadFailed(at: start.addingTimeInterval(0.05)), [])
+        XCTAssertEqual(m.phase, .idle)
+        XCTAssertFalse(m.failure)
+        XCTAssertNil(m.lastFailureAt)
+        XCTAssertTrue(m.verified)
+        XCTAssertEqual(m.percent, 80)
+        XCTAssertNil(m.lastRefreshAt)
+        // No backoff: the next auto refresh is allowed immediately.
+        XCTAssertEqual(m.requestRefresh(.auto, at: start.addingTimeInterval(0.1)), [.readLiveBattery])
+    }
+
+    func testAutoRefreshTimeoutIsQuiet() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.auto, at: start), [.readLiveBattery])
+        XCTAssertEqual(m.tick(at: start.addingTimeInterval(2.9)), [])
+        XCTAssertEqual(m.tick(at: start.addingTimeInterval(3.0)), [])
+        XCTAssertEqual(m.phase, .idle)
+        XCTAssertFalse(m.failure)
+        XCTAssertEqual(m.percent, 80)
+        XCTAssertTrue(m.verified)
+    }
+
+    func testAutoRefreshIgnoresFailureBackoffAndClearsFailure() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        let failAt = startLegacyRefresh(&m, at: start)
+        _ = m.refreshCommandFailed(at: failAt.addingTimeInterval(0.4))
+        XCTAssertTrue(m.failure)
+        // Idle is still blocked by backoff...
+        XCTAssertEqual(m.requestRefresh(.idle, at: start.addingTimeInterval(1)), [])
+        // ...but auto (live-only) is not blocked and clears the stale failure flag.
+        XCTAssertEqual(m.requestRefresh(.auto, at: start.addingTimeInterval(1)), [.readLiveBattery])
+        XCTAssertFalse(m.failure)
+        XCTAssertEqual(m.phase, .awaitingLiveRead(deadline: start.addingTimeInterval(4), fallback: .none))
+    }
+
+    func testAutoRefreshRequiresConnectionAndIdlePhase() {
+        var m = RefreshStateMachine(now: t0)
+        XCTAssertEqual(m.requestRefresh(.auto, at: t0), [])
+        _ = m.deviceAttached(at: t0)
+        XCTAssertEqual(m.requestRefresh(.auto, at: t0.addingTimeInterval(0.1)), [])
+        _ = m.liveReadSucceeded(80, at: t0.addingTimeInterval(0.2))
+        XCTAssertEqual(m.requestRefresh(.auto, at: t0.addingTimeInterval(0.3)), [.readLiveBattery])
+        XCTAssertEqual(m.requestRefresh(.auto, at: t0.addingTimeInterval(0.4)), [])
+    }
+
     func testReadRetriesThenFailure() {
         var m = verifiedSession(at: t0)
         let start = t0.addingTimeInterval(10)

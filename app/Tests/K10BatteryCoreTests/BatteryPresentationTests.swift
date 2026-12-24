@@ -65,7 +65,7 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertTrue(p.isLow)
         XCTAssertFalse(p.isDimmed)
         XCTAssertEqual(p.statusLine, "Keychron K10 — 10%")
-        XCTAssertEqual(p.detailLine, "Updated: 2 min ago")
+        XCTAssertNil(p.detailLine)
         XCTAssertNil(p.note)
     }
 

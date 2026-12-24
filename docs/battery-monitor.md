@@ -161,6 +161,11 @@ App: `BatteryLiveReader` (HID feature reads only, main-thread non-blocking). Sta
 
 - `requestRefresh(manual|idle)` → phase `awaitingLiveRead(deadline: 3 s, fallback:
   .refreshCommand)` → effect `.readLiveBattery`.
+- `requestRefresh(.auto)` (periodic every 60 s while connected, menu open) →
+  `awaitingLiveRead(deadline: 3 s, fallback: .none)` → `.readLiveBattery`; on
+  failure/timeout it returns to idle quietly (keeps the last verified value, no failure
+  flag, no backoff, never sends `B2 30`). The legacy idle/awake/backoff gating now only
+  covers the `B2 30` fallback path.
 - `deviceAttached` (from idle) → `awaitingLiveRead(deadline: 3 s, fallback: .readBattery)`
   → `.readLiveBattery` (connect/launch get fresh % immediately; if guards fail, falls back
   to the plain `GetReport(3)` read — never sends `B2 30` on connect).

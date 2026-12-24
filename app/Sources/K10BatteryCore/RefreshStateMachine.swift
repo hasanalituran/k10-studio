@@ -15,10 +15,14 @@ public struct RefreshConfig: Equatable {
 }
 
 public enum RefreshTrigger {
-    /// User clicked Refresh Now. Never gated by backoff.
+    /// User clicked Refresh Now. Never gated by backoff; falls back to B2 30 if needed.
     case manual
     /// The user has been completely idle (no keyboard or mouse input) long enough.
+    /// Falls back to B2 30 if the live read is unavailable.
     case idle
+    /// Periodic / menu-open live refresh. Harmless zero-drop live read only: never falls
+    /// back to B2 30 (so it can run while the user is typing).
+    case auto
 }
 
 public enum RefreshEffect: Equatable {
@@ -37,6 +41,8 @@ public enum LiveReadFallback: Equatable {
     case refreshCommand
     /// Fall back to the plain `GetReport(3)` read (connect path; never sends `B2 30`).
     case readBattery
+    /// Quietly do nothing (periodic / menu-open live refresh; never sends `B2 30`).
+    case none
 }
 
 public enum RefreshPhase: Equatable {
@@ -125,8 +131,9 @@ public struct RefreshStateMachine {
         return []
     }
 
-    /// Manual / idle refresh: fast live read first; on failure/timeout the caller reports
-    /// `liveReadFailed` and the machine falls back to the verified `B2 30` refresh path.
+    /// Fast live read first. On failure/timeout the caller reports `liveReadFailed`: manual
+    /// and idle refresh fall back to the verified `B2 30` path; `auto` (periodic / menu-open)
+    /// fails quietly and never sends `B2 30`.
     @discardableResult
     public mutating func requestRefresh(_ trigger: RefreshTrigger, at now: Date) -> [RefreshEffect] {
         guard connected, case .idle = phase else { return [] }
@@ -139,7 +146,7 @@ public struct RefreshStateMachine {
         refreshPending = true
         phase = .awaitingLiveRead(
             deadline: now.addingTimeInterval(config.liveReadTimeout),
-            fallback: .refreshCommand
+            fallback: trigger == .auto ? .none : .refreshCommand
         )
         return [.readLiveBattery]
     }
@@ -151,7 +158,8 @@ public struct RefreshStateMachine {
     }
 
     /// The fast live read failed or produced a guard mismatch. Falls back according to the
-    /// phase's fallback: a `B2 30` refresh command, or the plain stored-report read.
+    /// phase's fallback: a `B2 30` refresh command, the plain stored-report read, or quietly
+    /// nothing (`auto` trigger: keep the last verified value, no failure, no backoff).
     public mutating func liveReadFailed(at now: Date) -> [RefreshEffect] {
         switch phase {
         case .awaitingLiveRead(_, .refreshCommand):
@@ -159,6 +167,13 @@ public struct RefreshStateMachine {
             return [.sendRefreshCommand]
         case .awaitingLiveRead(_, .readBattery):
             return startRead(at: now)
+        case .awaitingLiveRead(_, .none):
+            phase = .idle
+            refreshPending = false
+            readOutstanding = false
+            readDeadline = nil
+            failure = false
+            return []
         default:
             return []
         }
