@@ -139,13 +139,23 @@ built-in light button path will be investigated later).
 
 ### Data model (`K10BatteryCore`, pure, Codable, tested)
 
+**Call: a theme keeps all three mode configurations plus an active mode.** Switching
+Solid ↔ Per-key ↔ Effect only changes `activeMode`; nothing is discarded, so peeking at
+another mode never loses painted keys. Apply pushes the active mode's configuration.
+
 ```swift
 struct RGBColor: Codable, Equatable, Hashable { var r, g, b: UInt8 }   // hex helpers
 
-enum LightingMode: Codable, Equatable {
-    case solid(RGBColor, brightness: UInt8)
-    case perKey(colors: [RGBColor], brightness: UInt8)  // 144 slots in device order
-    case effect(BuiltInEffect)                          // includes Off
+enum ThemeModeKind: String, Codable, CaseIterable { case solid, perKey, effect }
+
+struct SolidConfig: Codable, Equatable {
+    var color: RGBColor
+    var brightness: UInt8       // 0…15
+}
+
+struct PerKeyConfig: Codable, Equatable {
+    var colors: [RGBColor]      // 144 slots in device order
+    var brightness: UInt8       // 0…15
 }
 
 struct BuiltInEffect: Codable, Equatable {
@@ -159,11 +169,19 @@ struct BuiltInEffect: Codable, Equatable {
 struct LightingTheme: Codable, Equatable, Identifiable {
     var id: UUID
     var name: String
-    var mode: LightingMode
+    var activeMode: ThemeModeKind
+    var solid: SolidConfig      // all three are always present and editable
+    var perKey: PerKeyConfig
+    var effect: BuiltInEffect
 }
 
 struct ThemeLibrary: Codable, Equatable { var themes: [LightingTheme]; var selectedID: UUID? }
 ```
+
+Starter themes use Solid or Effect as their active mode (per-key colours start as black);
+per-key starter themes are only added once the per-key hardware gate has passed. The mode
+segmented picker binds to `theme.activeMode`; there is no separate "current mode" editing
+state that could go out of sync with the saved theme.
 
 - `BuiltInEffect` metadata table (`EffectCatalog`) carries title, value, hasColor,
   hasBrightness, hasSpeed, hasDirection labels, matching OpenRGB.
@@ -229,8 +247,9 @@ effect slots/capabilities, Off, check bytes, brightness/speed/direction ranges.
   when back. Keyboard keeps whatever state the last completed packet left (re-applying the
   theme fixes it; nothing is bricked — lighting only).
 - Invalid theme data (corrupt JSON): fall back to starter themes; show nothing alarming.
-- Per-key mode rejected by hardware during the validation checkpoint: stop and revisit
-  before building the per-key UI (the rest of v1 still stands).
+- Per-key mode rejected by hardware during the early validation gate: stop and return to
+  the user with the findings before building the per-key UI; the user decides whether to
+  drop per-key from v1 (Solid + Effect + theme library still stand).
 
 ## Verification
 
@@ -245,24 +264,33 @@ effect slots/capabilities, Off, check bytes, brightness/speed/direction ranges.
 - Generators: fill/gradient/random deterministic with a seed, colours within the palette;
   brightness/speed/direction clamping.
 
-**Hardware verification checklist (after UI/CLI built, with the user watching the keyboard)**:
-1. App applies the "Yellow" static theme over the new writer (same packets as verified).
-2. Built-in effect: set e.g. Breathing with a colour; visually confirm.
-3. Per-key custom: paint ONE key (e.g. Esc red, rest yellow/off) and push; confirm the
+**Hardware verification** — steps 1–3 happen at the early gate (CLI, before UI work);
+steps 4–6 after the UI is built (with the user watching the keyboard):
+1. Built-in effect: set e.g. Breathing with a colour and push; visually confirm.
+2. Per-key custom: paint ONE key (e.g. Esc red, rest yellow/off) and push; confirm the
    right key lights; fix the layout mapping if the MR data doesn't match this K10
    (right-Windows/Light key caveats).
+3. App/writer applies the "Yellow" static theme over the new writer (same packets as
+   verified via CLI).
 4. Studio on Bluetooth: Apply disabled + hint; switch to cable mode: badge turns ready;
    Apply succeeds; themes survive app relaunch; battery monitor unaffected on BT.
-5. Only lighting packets are sent on the HFD interface; no battery/sleep writes involved.
+5. Mode switching keeps all three configs; Apply pushes the active mode.
+6. Only lighting packets are sent on the HFD interface; no battery/sleep writes involved.
 
 ## Build order (for the plan)
 
 1. Core: `RGBColor`, layout, effect catalog, theme model + library, HFD packet builder +
-   golden tests; extend the CLI probe to validate per-key custom & an effect on hardware.
-2. App: `USBKeyboardMonitor`, `ThemeStore`, `LightingWriter`.
-3. Studio UI: window, sidebar, mode editors, keyboard map painting/tools, apply bar.
-4. Wiring: menu item, AppDelegate, relaunch/TCC check.
-5. Hardware verification checklist, docs (README/CHANGELOG/architecture), commit & push.
+   golden tests (static yellow, effect, per-key).
+2. **Hardware gate (before any studio UI work):** extend the CLI (`--hfd-*`) to push
+   (a) a built-in effect (e.g. Breathing with a colour) and (b) a one-key per-key custom
+   test built from the K10 layout (e.g. Esc red, rest yellow). The user confirms visually
+   (same session style as the yellow test). If Custom mode is rejected or the layout is
+   wrong, iterate the mapping here or stop and return to the user; starter themes stay
+   Solid/Effect only until this passes.
+3. App: `USBKeyboardMonitor`, `ThemeStore`, `LightingWriter`.
+4. Studio UI: window, sidebar, mode editors, keyboard map painting/tools, apply bar.
+5. Wiring: menu item, AppDelegate, relaunch/TCC check.
+6. Full hardware verification checklist, docs (README/CHANGELOG/architecture), commit & push.
 
 ## What's left to the builder
 
