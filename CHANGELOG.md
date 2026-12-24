@@ -38,8 +38,13 @@ All notable changes to this project are documented here. The format follows
   reattaches only after waking. Design and evidence: `docs/keep-awake-design.md`.
 - Menu bar display option **None**: hides the status item completely (Batteries-widget-only
   use); reopening K10 Battery from Applications/Spotlight opens Settings.
+- Settings window polish: compact form with dropdown pickers for menu bar display and
+  auto-sleep, status symbol, shorter footnotes.
 - EEPROM survey: the module's 255-byte storage map (sleep enable, timer mode, selector and
-  three opaque 38-byte firmware records; the app only reads the records).
+  three per-Bluetooth-channel 38-byte state records; the app only reads the records).
+- Read-only `--dump-ram <hex-address> <length>` diagnostic CLI mode.
+- Live-verified timer selection (30 min from Keep Awake = two writes; 10 min = timer byte
+  only) and the Settings UI write path.
 - Headless `--keep-awake-state`, `--keep-awake-on`, `--keep-awake-off` and
   `--auto-sleep-10|20|30` diagnostic modes for the app binary (results in
   `/tmp/k10-keep-awake.log`).

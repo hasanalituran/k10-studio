@@ -8,13 +8,32 @@ import K10BatteryCore
 enum KeepAwakeCLI {
     private static let logPath = "/tmp/k10-keep-awake.log"
 
-    static func run(mode: String) {
+    static func run(arguments: [String]) {
+        let mode = arguments.first ?? ""
         try? FileManager.default.removeItem(atPath: logPath)
-        log("mode: \(mode)")
+        log("mode: \(arguments.joined(separator: " "))")
         let controller = KeepAwakeController()
         let finish: () -> Void = { CFRunLoopStop(CFRunLoopGetMain()) }
 
         switch mode {
+        case "--dump-ram":
+            guard arguments.count >= 3,
+                  let address = UInt32(arguments[1].replacingOccurrences(of: "0x", with: ""), radix: 16),
+                  let length = Int(arguments[2]) else {
+                log("usage: --dump-ram <hex-address> <length 1...32>")
+                finish()
+                CFRunLoopRun()
+                return
+            }
+            controller.readMemory(address: address, length: length) { result in
+                switch result {
+                case .success(let bytes):
+                    log(String(format: "ram 0x%08x: %@", address, bytes.map { String(format: "%02x", $0) }.joined(separator: " ")))
+                case .failure(let failure):
+                    log("ram 0x\(String(address, radix: 16)): FAILED \(failure) — \(failure.message)")
+                }
+                finish()
+            }
         case "--keep-awake-state":
             controller.readState { result in
                 switch result {

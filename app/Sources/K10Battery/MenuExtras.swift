@@ -7,6 +7,14 @@ struct AutoSleepViewState: Equatable {
     var isBusy: Bool = false
     var canChange: Bool = false
 
+    var isKeepAwake: Bool { setting == .never }
+
+    var statusSymbol: String {
+        if isBusy { return "arrow.triangle.2.circlepath" }
+        guard let setting else { return "questionmark.circle" }
+        return setting == .never ? "moon.zzz.fill" : "moon.zzz"
+    }
+
     var statusLine: String {
         if isBusy { return "Auto-sleep — updating…" }
         guard let setting else { return "Auto-sleep: not checked yet" }

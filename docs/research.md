@@ -119,10 +119,18 @@ keyboard without wireless. Not worth the risk when `B2 30` gives fresh readings.
   (`0x80 RR GG BB`). An OpenRGB merge request (!1447) adds a K10 keymap/position table for
   this protocol; the protocol itself is the pre-existing Keychron HFD controller.
   This path is **not yet tested on this K10** and cannot work over the Bluetooth link.
-  Next step if lighting control is wanted: connect the keyboard by USB cable in cable mode
-  and probe feature report 0 (`GET_BASIC_INFO`, `READ_LED_EFFECT_DEFINITION_AREA`) before
-  building UI. Key remapping/macros may be reachable through the HFD area read/write
-  commands (`0x10`–`0x17`) but are entirely unverified on this model.
+  OpenRGB's `KeychronKeyboardController` (fetched 2026-12-24) shows the write sequence:
+  64-byte feature packets starting with header `0x04`: `0x12` starts an LED special-effect
+  page write (18 pages), five packets carry 4 effects each (16-byte effect pages; mode,
+  RGB, brightness/speed/direction, check bytes `AA 55`), nine packets carry `0x80 RR GG BB`
+  per-key colors for the keymap, one packet carries the active mode, `0x02` ends the
+  communication, `0x18`/`0x19` toggle customisation on/off and `0xF0` starts the effect.
+  So **writing lighting and per-key colors over USB cable mode is possible in principle**
+  (same protocol OpenRGB uses; MR !1447 adds the K10 keymap positions). Key
+  remapping/macros may be reachable through the HFD area read/write commands
+  (`0x10`–`0x17`) but are entirely unverified on this model. Next step if wanted: connect
+  by USB-C cable in cable mode, probe feature report 0 read-only (`0x05` basic info,
+  effect-area reads) on a separate USB transport before implementing anything.
 
 ## Keep Awake / maintenance protocol (read-only verified 2026-12-24)
 
@@ -152,8 +160,11 @@ guard values, payloads and the approval-gated write sequence live in
 - K2 comparison: K2 firmware 1.08 uses live `0x20a359`, saved EEPROM `0x7ebf`, storage
   size `0x1ff`; the dispatcher/vtable are shared, the rest is firmware-specific.
 - **EEPROM map** (`0x7e00..0x7eff`, read/written through helpers `0x174b4`/`0x174fa`):
-  offset `0x00` selector; `0x01`–`0x26`, `0x27`–`0x4c`, `0x4d`–`0x72` three opaque 38-byte
-  records (tag `80 c2 20 00`, 34-byte payload, cleared by factory reset `0x208226`); offset
+  offset `0x00` selector; `0x01`–`0x26`, `0x27`–`0x4c`, `0x4d`–`0x72` three 38-byte
+  per-Bluetooth-channel state records (tag `80 c2 20 00`, 34-byte payload; swapped by the
+  channel-switch handler `0x206eb2 → 0x2081ec → 0x2081ca`, saved by `0x207b70 → 0x2081f2`,
+  validated by `0x208138`, loaded into RAM `0x20c25c` at boot, cleared by factory reset
+  `0x208226`); offset
   `0x74` sleep enable (`0x55` on / `0xaa` Keep Awake); offset `0x76` sleep timer mode
   (`0` 10 min, `1` 20 min, `2` 30 min; boot maps it to 600/1200/1800 s). Timer key handler
   `0x206f20` skips timer writes while Keep Awake (`0xaa`) is active. No other user settings

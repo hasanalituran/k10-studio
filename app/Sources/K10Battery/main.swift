@@ -1,7 +1,9 @@
 import AppKit
 
-if let mode = CommandLine.arguments.first(where: { $0.hasPrefix("--keep-awake") || $0.hasPrefix("--auto-sleep") }) {
-    KeepAwakeCLI.run(mode: mode)
+let arguments = Array(CommandLine.arguments.dropFirst())
+if let first = arguments.first,
+   first.hasPrefix("--keep-awake") || first.hasPrefix("--auto-sleep") || first == "--dump-ram" {
+    KeepAwakeCLI.run(arguments: arguments)
     exit(0)
 }
 

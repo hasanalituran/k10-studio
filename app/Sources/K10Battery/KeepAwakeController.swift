@@ -94,6 +94,27 @@ final class KeepAwakeController {
         }
     }
 
+    /// Read-only diagnostic: raw 1–32 byte memory read at `address` (no interpretation, no writes).
+    func readMemory(address: UInt32, length: Int, completion: @escaping (Result<[UInt8], Failure>) -> Void) {
+        guard !isBusy else { completion(.failure(.busy)); return }
+        guard length > 0, length <= 32 else { completion(.failure(.readFailed)); return }
+        isBusy = true
+        connect { [weak self] result in
+            guard let self else { return }
+            if case .failure(let failure) = result {
+                self.complete(completion, .failure(failure))
+                return
+            }
+            let data = self.memoryRead(address: address, length: length)
+            self.disconnect()
+            if let data {
+                self.complete(completion, .success(data))
+            } else {
+                self.complete(completion, .failure(.readFailed))
+            }
+        }
+    }
+
     /// Apply the keyboard's auto-sleep setting: 10/20/30 minutes or never (Keep Awake).
     /// Only call after explicit user consent. Writes only the bytes that differ.
     func apply(_ setting: AutoSleepSetting, completion: @escaping (Result<OperationResult, Failure>) -> Void) {

@@ -60,9 +60,7 @@ struct SettingsView: View {
                         store.onDisconnectChange?(value)
                     }
                 ))
-                Text("Low battery warnings fire once per discharge and respect Focus modes. Disconnect alerts fire only after the keyboard has been gone for a minute.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                footnote("Low battery alerts fire once per discharge; disconnect alerts wait 60 seconds. Focus modes are respected.")
             }
 
             Section("Menu Bar") {
@@ -77,21 +75,13 @@ struct SettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-                .pickerStyle(.radioGroup)
+                .pickerStyle(.menu)
                 if store.menuBarDisplayMode == .none {
-                    Text("The menu bar item is hidden. The app keeps running and the Batteries widget stays updated. Reopen K10 Battery from Applications (or Spotlight) to show Settings again.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    footnote("Menu bar item hidden. Reopen K10 Battery from Applications or Spotlight to get back to Settings. The Batteries widget stays updated.")
                 }
             }
 
-            Section("Keyboard Auto-Sleep") {
-                if store.autoSleep.isBusy {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Updating…").foregroundStyle(.secondary)
-                    }
-                }
+            Section("Keyboard") {
                 Picker("Auto-sleep", selection: Binding(
                     get: { store.autoSleep.setting ?? .tenMinutes },
                     set: { value in store.onSelectAutoSleep?(value) }
@@ -100,19 +90,34 @@ struct SettingsView: View {
                         Text(setting.title).tag(setting)
                     }
                 }
-                .pickerStyle(.radioGroup)
+                .pickerStyle(.menu)
                 .disabled(!store.autoSleep.canChange || store.autoSleep.isBusy)
-                Text(store.autoSleep.statusLine)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Text("Changing this writes the keyboard's own auto-sleep setting over Bluetooth and restarts its Bluetooth module (reconnecting in a few seconds). Never (Keep Awake) disables auto-sleep and drains the battery faster.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 6) {
+                    if store.autoSleep.isBusy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: store.autoSleep.statusSymbol)
+                            .foregroundStyle(store.autoSleep.isKeepAwake ? Color.orange : Color.secondary)
+                    }
+                    Text(store.autoSleep.statusLine)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.callout)
+
+                footnote("Written to the keyboard over Bluetooth; its module restarts and reconnects in a few seconds. Keep Awake disables auto-sleep and drains the battery faster.")
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func footnote(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

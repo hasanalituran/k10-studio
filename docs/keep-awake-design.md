@@ -232,9 +232,16 @@ Resulting 255-byte layout (`0x7e00..0x7eff`):
 | `0x76` | 1 | `0x00` | sleep timer mode: `0` 10 min, `1` 20 min, `2` 30 min |
 | `0x77`–`0xfe` | 137 | zeros | unused |
 
-The three records are firmware-managed state (3 × 38 bytes, cleared by factory reset
-`0x208226`); their 34-byte payload semantics are not established. The app **reads** them
-only as part of the 32-byte readback window sanity check and never writes them. There are
+The three records are **per-Bluetooth-channel saved state** (3 × 38 bytes): the selector at
+`0x7e00` is the active channel index `0..2` (the channel-switch handler at `0x206eb2`
+calls `0x2081ec` with channel `1..3`, which subtracts 1 and runs `0x2081ca`: clear the
+valid flag, write the selector to EEPROM, load that slot's 38-byte record into the 34-byte
+RAM state buffer at `0x20c25c` via `0x2080dc`, and apply it when the record tag is `0x80`).
+`0x207b70` → `0x2081f2` saves the current state buffer into the active slot. Factory reset
+`0x208226` zeroes selector, sleep byte, timer byte and all three records. Live RAM dump
+confirmed slot 0's payload is loaded (`84 2f 57 85 60 f0 15 79 …`). Semantics of the
+34-byte payload itself are firmware-internal (not a user-facing setting). The app **reads**
+these bytes only as part of the EEPROM window sanity check and never writes them. There are
 no other app-level user settings in this storage; keymap/lighting live on the Sonix main
 MCU and need USB HFD, not this EEPROM.
 
@@ -261,6 +268,23 @@ Approved by the user and executed through `KeepAwakeCLI` (`--keep-awake-on` /
 - Lesson: when the keyboard is asleep at restart time the module waits for a key press
   before reattaching. The app uses a 45 s reconnect window and its attach handler re-queries
   the state read-only, so a late wake still confirms the setting and updates the UI.
+
+### Timer selection live checks (2026-12-24, after the user woke the keyboard)
+
+- **20 minutes from Keep Awake** (`--auto-sleep-20`, two planned writes: `0x7e74=0x55`,
+  `0x7e76=1`): app log `auto-sleep write starting: setting=twentyMinutes writes=2 live=170
+  timer=0`; readback passed; restart sent. The keyboard was asleep, so the CLI timed out at
+  48.9 s; after the user woke it, `timerMode=1` was present in EEPROM. The user then chose
+  **Never (Keep Awake)** in the **Settings window**: that wrote `0x7e74=0xaa`, restarted, and
+  a read-only query showed `live=0xaa saved=0xaa timerMode=1` — confirming the 20-minute
+  timer write persisted and that the Settings UI toggle path works end-to-end.
+- **30 minutes from Keep Awake** (`--auto-sleep-30`, two writes `0x7e74=0x55`,
+  `0x7e76=2`): `set thirtyMinutes: ok changed=true elapsed=11.4s live=0x55 saved=0x55
+  timerMode=2 keepAwake=false autoSleep=true`.
+- **10 minutes from 30 minutes** (`--auto-sleep-10`, timer byte only `0x7e76=0`):
+  `set tenMinutes: ok changed=true elapsed=11.9s live=0x55 saved=0x55 timerMode=0`.
+- Final state: auto-sleep ON, 10 minutes (`live=0x55`, saved `0x7e74=0x55`, timer `0x7e76=0`);
+  every readback confirmed the other 31 window bytes unchanged.
 
 ## Approval checklist
 
