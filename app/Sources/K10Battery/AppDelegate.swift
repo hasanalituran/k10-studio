@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             onRefresh: { [weak self] in self?.refreshNow() },
             onToggleLogin: { [weak self] in self?.toggleLogin() },
             onOpenInputMonitoring: { [weak self] in self?.inputMonitoring.openSettings() },
-            onToggleKeepAwake: { [weak self] in self?.keepAwakeToggled() },
+            onSelectAutoSleep: { [weak self] setting in self?.autoSleepSelected(setting) },
             onOpenSettings: { [weak self] in self?.openSettings() },
             onQuit: { [weak self] in self?.quit() }
         )
@@ -88,6 +88,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     func applicationWillTerminate(_ notification: Notification) {
         publisher.withdraw()
+    }
+
+    /// Reopening the app (Finder, Spotlight, `open`) while it is already running opens
+    /// Settings. This is the way back to Settings when the menu bar item is hidden ("None").
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        log.info("reopen requested")
+        openSettings()
+        return true
     }
 
     private func startReaderIfNeeded() {
@@ -249,12 +257,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             notificationsEnabled: notificationsEnabled,
             disconnectNotificationsEnabled: disconnectNotificationsEnabled,
             menuBarDisplayMode: menuBarDisplayMode,
-            keepAwake: effectiveKeepAwakeState()
+            autoSleep: effectiveAutoSleepState()
         )
         store.onNotificationsChange = { [weak self] enabled in self?.setNotificationsEnabled(enabled) }
         store.onDisconnectChange = { [weak self] enabled in self?.setDisconnectNotificationsEnabled(enabled) }
         store.onMenuBarDisplayModeChange = { [weak self] mode in self?.setMenuBarDisplayMode(mode) }
-        store.onKeepAwakeToggle = { [weak self] in self?.keepAwakeToggled() }
+        store.onSelectAutoSleep = { [weak self] setting in self?.autoSleepSelected(setting) }
         let controller = SettingsWindowController(store: store)
         settingsStore = store
         settingsWindow = controller
@@ -262,14 +270,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         controller.present()
     }
 
-    // MARK: - Keep Awake
+    // MARK: - Auto-sleep setting
 
-    private func effectiveKeepAwakeState() -> KeepAwakeViewState {
-        KeepAwakeViewState(
-            isOn: keepAwakeAutoSleep.map { !$0 },
-            timerMinutes: keepAwakeTimerMode.map { KeepAwake.timerMinutes(timerMode: $0) },
+    private func currentAutoSleepSetting() -> AutoSleepSetting? {
+        guard let keepAwakeAutoSleep else { return nil }
+        if !keepAwakeAutoSleep { return .never }
+        return AutoSleepSetting.from(timerMode: keepAwakeTimerMode ?? 0)
+    }
+
+    private func effectiveAutoSleepState() -> AutoSleepViewState {
+        AutoSleepViewState(
+            setting: currentAutoSleepSetting(),
             isBusy: keepAwake.isBusy,
-            canToggle: state.connected && !isRefreshing && !keepAwake.isBusy
+            canChange: state.connected && !isRefreshing && !keepAwake.isBusy
         )
     }
 
@@ -296,16 +309,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         persistKeepAwakeState()
     }
 
-    private func keepAwakeToggled() {
+    private func autoSleepSelected(_ setting: AutoSleepSetting) {
         guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
         guard state.connected, case .idle = state.phase else { return }
-        let turningOn = !(keepAwakeAutoSleep.map { !$0 } ?? false)
+        if currentAutoSleepSetting() == setting {
+            render()
+            return
+        }
         let alert = NSAlert()
-        alert.messageText = turningOn ? "Turn on Keep Awake?" : "Turn off Keep Awake?"
-        alert.informativeText = turningOn
-            ? "This writes the keyboard's own auto-sleep setting so it stays awake. The keyboard's Bluetooth module restarts and reconnects in a few seconds. Battery drains faster while Keep Awake is on."
-            : "This restores the keyboard's auto-sleep setting. The keyboard's Bluetooth module restarts and reconnects in a few seconds."
-        alert.addButton(withTitle: turningOn ? "Turn On Keep Awake" : "Turn Off Keep Awake")
+        switch setting {
+        case .never:
+            alert.messageText = "Turn on Keep Awake?"
+            alert.informativeText = "This disables the keyboard's auto-sleep (sets it to never sleep). The keyboard's Bluetooth module restarts and reconnects in a few seconds. Battery drains faster while Keep Awake is on."
+        case .tenMinutes, .twentyMinutes, .thirtyMinutes:
+            let minutes = setting.minutes ?? 10
+            alert.messageText = "Set auto-sleep to \(minutes) minutes?"
+            let extra = currentAutoSleepSetting() == .never ? " This also turns Keep Awake off." : ""
+            alert.informativeText = "This writes the keyboard's own auto-sleep setting.\(extra) The keyboard's Bluetooth module restarts and reconnects in a few seconds."
+        }
+        switch setting {
+        case .never: alert.addButton(withTitle: "Turn On Keep Awake")
+        case .tenMinutes, .twentyMinutes, .thirtyMinutes:
+            alert.addButton(withTitle: "Set \(setting.minutes ?? 10) Minutes")
+        }
         alert.addButton(withTitle: "Cancel")
         keepAwakePromptOpen = true
         NSApp.activate()
@@ -313,20 +339,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         keepAwakePromptOpen = false
         guard response == .alertFirstButtonReturn else { render(); return }
         guard state.connected, case .idle = state.phase, !keepAwake.isBusy else { render(); return }
-        setKeepAwake(turningOn)
+        setAutoSleep(setting)
     }
 
-    private func setKeepAwake(_ on: Bool) {
+    private func setAutoSleep(_ setting: AutoSleepSetting) {
         guard !keepAwake.isBusy else { return }
         render()
-        keepAwake.setKeepAwake(on) { [weak self] result in
+        keepAwake.apply(setting) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let operation):
-                self.log.info("keep-awake result: keepAwake=\(operation.state.keepAwake, privacy: .public) changed=\(operation.changed, privacy: .public)")
+                self.log.info("auto-sleep result: setting=\(operation.state.setting.rawValue, privacy: .public) changed=\(operation.changed, privacy: .public)")
                 self.applyKeepAwakeState(operation.state)
             case .failure(let failure):
-                self.log.error("keep-awake failed: \(failure.message, privacy: .public)")
+                self.log.error("auto-sleep failed: \(failure.message, privacy: .public)")
                 self.render()
                 self.presentKeepAwakeFailure(failure)
             }
@@ -339,7 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func presentKeepAwakeFailure(_ failure: KeepAwakeController.Failure) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Couldn't change Keep Awake"
+        alert.messageText = "Couldn't change auto-sleep"
         alert.informativeText = failure.message + "\n\nNothing was retried automatically. Re-checking the keyboard state is safe."
         alert.addButton(withTitle: "OK")
         NSApp.activate()
@@ -370,14 +396,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         displaySnapshot.isAsleep = sleepState.isAsleep
         let presentation = BatteryPresentation.menu(displaySnapshot, now: now)
         let tooltipParts = ["Keychron K10 — \(presentation.title)", presentation.detailLine, presentation.note]
-        let keepAwakeView = effectiveKeepAwakeState()
+        let autoSleepView = effectiveAutoSleepState()
         let context = StatusMenuController.MenuContext(
             presentation: presentation,
             canRefresh: snapshot.connected && !snapshot.isRefreshing && !keepAwake.isBusy && !keepAwakePromptOpen,
             permissionGranted: inputMonitoring.isGranted,
             loginEnabled: loginEnabled,
             displayMode: menuBarDisplayMode,
-            keepAwake: keepAwakeView,
+            autoSleep: autoSleepView,
             history: makeHistoryViewState(now: now),
             tooltip: tooltipParts.compactMap { $0 }.joined(separator: " · ")
         )
@@ -385,7 +411,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             notificationsEnabled: notificationsEnabled,
             disconnectNotificationsEnabled: disconnectNotificationsEnabled,
             menuBarDisplayMode: menuBarDisplayMode,
-            keepAwake: keepAwakeView
+            autoSleep: autoSleepView
         )
         guard context != lastRendered else { return }
         lastRendered = context

@@ -122,11 +122,15 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Battery**.
 - **Idle refresh gate** (`IdleRefreshGate.update(threshold:)`): threshold 120 s when last
   known percent ≤25%, else 300 s; still one attempt per idle period and reset by input or
   away.
-- **Keep Awake operation** (`KeepAwakeController`): idle → connecting → versionQuery →
-  guardCheck → (desired already ⇒ done, unchanged) → enabling → writing → readback →
-  restarting → reconnecting (≤23 s) → verifying → done | failed(reason). Readback failure
+- **Auto-sleep operation** (`KeepAwakeController.apply`): idle → connecting →
+  versionQuery → guardCheck → (plannedWrites empty ⇒ done, unchanged) → enabling →
+  writing (0–2 single-byte 0x74 writes: 0x7e74 sleep byte, 0x7e76 timer mode) → readback →
+  restarting → reconnecting (≤45 s) → verifying → done | failed(reason). Readback failure
   stops before restart; post-restart mismatches only re-poll within the deadline; no
   automatic write retry.
+- **Menu bar display** (`MenuBarDisplayMode`): iconAndPercent | percentOnly | iconOnly |
+  none. `none` hides the `NSStatusItem`; reopening the app (`applicationShouldHandleReopen`)
+  opens Settings so the item can be restored.
 
 ## Refresh latency (measured)
 

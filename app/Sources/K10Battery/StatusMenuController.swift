@@ -8,7 +8,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let permissionGranted: Bool
         let loginEnabled: Bool
         let displayMode: MenuBarDisplayMode
-        let keepAwake: KeepAwakeViewState
+        let autoSleep: AutoSleepViewState
         let history: HistoryViewState
         let tooltip: String
     }
@@ -17,7 +17,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onRefresh: () -> Void
     private let onToggleLogin: () -> Void
     private let onOpenInputMonitoring: () -> Void
-    private let onToggleKeepAwake: () -> Void
+    private let onSelectAutoSleep: (AutoSleepSetting) -> Void
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
 
@@ -27,7 +27,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onRefresh: @escaping () -> Void,
         onToggleLogin: @escaping () -> Void,
         onOpenInputMonitoring: @escaping () -> Void,
-        onToggleKeepAwake: @escaping () -> Void,
+        onSelectAutoSleep: @escaping (AutoSleepSetting) -> Void,
         onOpenSettings: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -35,7 +35,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onRefresh = onRefresh
         self.onToggleLogin = onToggleLogin
         self.onOpenInputMonitoring = onOpenInputMonitoring
-        self.onToggleKeepAwake = onToggleKeepAwake
+        self.onSelectAutoSleep = onSelectAutoSleep
         self.onOpenSettings = onOpenSettings
         self.onQuit = onQuit
         super.init()
@@ -47,9 +47,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     func update(_ context: MenuContext) {
         self.context = context
+        let mode = context.displayMode
+        guard mode.showsStatusItem else {
+            item.isVisible = false
+            return
+        }
+        item.isVisible = true
         guard let button = item.button else { return }
         let presentation = context.presentation
-        let mode = context.displayMode
 
         if mode.showsIcon {
             let image = NSImage(systemSymbolName: presentation.iconName, accessibilityDescription: "Battery")
@@ -90,7 +95,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         guard let context else { return }
         let presentation = context.presentation
-        let keepAwake = context.keepAwake
+        let autoSleep = context.autoSleep
 
         addDisabled(presentation.statusLine, to: menu)
         if let detail = presentation.detailLine { addDisabled(detail, to: menu) }
@@ -114,16 +119,19 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         refresh.isEnabled = context.canRefresh
         menu.addItem(refresh)
 
-        let keepAwakeItem = NSMenuItem(title: "Keep Awake", action: #selector(toggleKeepAwake), keyEquivalent: "")
-        keepAwakeItem.target = self
-        keepAwakeItem.isEnabled = keepAwake.canToggle && !keepAwake.isBusy
-        switch keepAwake.isOn {
-        case .some(true): keepAwakeItem.state = .on
-        case .some(false): keepAwakeItem.state = .off
-        case .none: keepAwakeItem.state = .mixed
+        let autoSleepItem = NSMenuItem(title: "Auto-sleep", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for (index, setting) in AutoSleepSetting.allCases.enumerated() {
+            let choice = NSMenuItem(title: setting.title, action: #selector(selectAutoSleep(_:)), keyEquivalent: "")
+            choice.target = self
+            choice.tag = index
+            choice.state = autoSleep.setting == setting ? .on : .off
+            submenu.addItem(choice)
         }
-        menu.addItem(keepAwakeItem)
-        addDisabled(keepAwake.statusLine, to: menu)
+        autoSleepItem.submenu = submenu
+        autoSleepItem.isEnabled = autoSleep.canChange && !autoSleep.isBusy
+        menu.addItem(autoSleepItem)
+        addDisabled(autoSleep.statusLine, to: menu)
 
         menu.addItem(.separator())
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
@@ -185,7 +193,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func refreshNow() { onRefresh() }
     @objc private func toggleLogin() { onToggleLogin() }
     @objc private func openInputMonitoring() { onOpenInputMonitoring() }
-    @objc private func toggleKeepAwake() { onToggleKeepAwake() }
+    @objc private func selectAutoSleep(_ sender: NSMenuItem) {
+        let all = AutoSleepSetting.allCases
+        guard sender.tag >= 0, sender.tag < all.count else { return }
+        onSelectAutoSleep(all[sender.tag])
+    }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func quit() { onQuit() }
 }

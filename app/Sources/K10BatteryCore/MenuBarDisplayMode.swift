@@ -5,15 +5,19 @@ public enum MenuBarDisplayMode: String, CaseIterable, Codable, Equatable {
     case iconAndPercent
     case percentOnly
     case iconOnly
+    /// Hide the menu bar item completely; the app keeps running and the Batteries widget stays updated.
+    case none
 
-    public var showsIcon: Bool { self != .percentOnly }
-    public var showsPercent: Bool { self != .iconOnly }
+    public var showsStatusItem: Bool { self != .none }
+    public var showsIcon: Bool { self == .iconAndPercent || self == .iconOnly }
+    public var showsPercent: Bool { self == .iconAndPercent || self == .percentOnly }
 
     public var title: String {
         switch self {
         case .iconAndPercent: return "Icon + Percent"
         case .percentOnly: return "Percent Only"
         case .iconOnly: return "Icon Only"
+        case .none: return "None"
         }
     }
 }

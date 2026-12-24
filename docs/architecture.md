@@ -131,30 +131,34 @@ is why automatic refresh is gated on the keyboard being awake.
 once per discharge), `BatteryHistory` + `BatterySparkline` + `BatteryDrain` (24 h window,
 30 min minimum span, positive drain only), `IdleRefreshGate` adaptive threshold
 (2 min at ≤25%, else 5 min), `DisconnectNotificationPolicy` (opt-in, 60 s delay, once per
-episode), `AsleepPolicy` (connected + idle ≥ auto-sleep timeout), `MenuBarDisplayMode`,
-and `KeepAwake` (K10 fingerprints, guard evaluation, payloads, readback and post-restart
-verification).
+episode), `AsleepPolicy` (connected + idle ≥ auto-sleep timeout), `MenuBarDisplayMode`
+(icon+percent / percent / icon / none), `AutoSleepSetting` (10/20/30 min, never) and
+`KeepAwake` (K10 fingerprints, guard evaluation, byte writes, planned-writes/readback and
+post-restart verification).
 
 `K10Battery` shell: `BatteryNotifier` (UserNotifications: low-battery + disconnect
 notifications, `Refresh Now` action, foreground banners, Focus respected via default
 interruption level), `KeepAwakeController` (separate `IOHIDManager`, main-thread
-non-blocking steps: connect → version query → guard reads → [write path] → reconnect
-verification), `SettingsWindowController`/`SettingsStore`/`SettingsView` (SwiftUI form),
-and `StatusMenuController` (display modes, sparkline menu item, Keep Awake + status line,
-Settings…).
+non-blocking steps: connect → version query → guard reads → planned 1–2 byte EEPROM writes
+→ readback → restart → reconnect verification), `SettingsWindowController`/
+`SettingsStore`/`SettingsView` (SwiftUI form), and `StatusMenuController` (display modes
+including hidden/None, sparkline menu item, Auto-sleep submenu with 4 radio choices +
+status line, Settings…). Reopening the app (`applicationShouldHandleReopen`) opens
+Settings, which is the way back when the menu bar item is hidden.
 
 ### Keep Awake operation states
 
-`idle → connecting → versionQuery → guardCheck → (already desired ⇒ done) → enabling →
-writing → readback → restarting → reconnecting (≤23 s, 0.3 s polls) → verifying → done`
-or `failed(reason)`. Readback accepts only a single-byte delta at EEPROM `0x7e74`; any
-other change stops before restart. After restart, verification requires the same serial,
-the exact version reply, all fingerprints/guards, live byte == desired, saved byte ==
-desired, and unchanged neighbor bytes. Verification mismatches are retried only by polling
-until the 23 s deadline; the write itself is never retried automatically. The operation is
-serialized with battery refresh (`isBusy` blocks manual/idle refresh and the idle gate is
-paused while the confirmation dialog is open). Idle refresh remains disabled while the
-operation runs.
+`idle → connecting → versionQuery → guardCheck → (plannedWrites empty ⇒ done, unchanged) →
+enabling → writing (1–2 single-byte 0x74 writes) → readback → restarting → reconnecting
+(≤45 s, 0.3 s polls) → verifying → done` or `failed(reason)`. Readback requires the EEPROM
+window to equal the pre-write window with exactly the planned writes applied; any other
+change stops before restart. After restart, verification requires the same serial, the
+exact version reply, all fingerprints/guards, the live state representing the requested
+setting, and the window equal to before+writes. Verification mismatches are retried only
+by polling until the 45 s deadline; the write itself is never retried automatically. The
+operation is serialized with battery refresh (`isBusy` blocks manual/idle refresh and the
+idle gate is paused while the confirmation dialog is open). Idle refresh remains disabled
+while the operation runs.
 
 ### Notifications & hooks
 

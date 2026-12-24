@@ -27,16 +27,22 @@ All notable changes to this project are documented here. The format follows
   restarts never notify).
 - Settings window (⌘,) for notifications, disconnect alert, menu bar display and Keep
   Awake.
-- Keep Awake: read-only detection of the keyboard's own auto-sleep setting (`0x55`/`0xaa`,
-  timer mode) and a confirmation-gated toggle that writes the keyboard's setting via the
-  vendor maintenance protocol (`0x70` enable, `0x74` single-byte EEPROM write `0x7e74`,
-  `0x75` restart) with K10 firmware fingerprints, readback, post-reconnect verification
-  and no automatic retry. Verified live on 2026-12-24: Keep Awake ON (`0xaa`) and OFF
-  (`0x55`) both confirmed from fresh post-reboot reads; reconnect window 45 s because a
-  sleeping keyboard reattaches only after waking. Design and evidence:
-  `docs/keep-awake-design.md`.
-- Headless `--keep-awake-state`, `--keep-awake-on`, `--keep-awake-off` diagnostic modes for
-  the app binary (results in `/tmp/k10-keep-awake.log`).
+- Auto-sleep setting selector: **After 10 minutes / After 20 minutes / After 30 minutes /
+  Never (Keep Awake)** in the menu's Auto-sleep submenu and in Settings. Read-only state is
+  loaded on connect; changing it is confirmation-gated and writes the keyboard's own
+  setting via the vendor maintenance protocol (`0x70` enable, one or two `0x74` single-byte
+  EEPROM writes — `0x7e74` sleep on/off, `0x7e76` timer mode `0/1/2` — with readback, `0x75`
+  restart) with K10 firmware fingerprints, post-reconnect verification and no automatic
+  retry. Verified live on 2026-12-24: Keep Awake ON (`0xaa`) and OFF (`0x55`) confirmed
+  from fresh post-reboot reads; reconnect window 45 s because a sleeping keyboard
+  reattaches only after waking. Design and evidence: `docs/keep-awake-design.md`.
+- Menu bar display option **None**: hides the status item completely (Batteries-widget-only
+  use); reopening K10 Battery from Applications/Spotlight opens Settings.
+- EEPROM survey: the module's 255-byte storage map (sleep enable, timer mode, selector and
+  three opaque 38-byte firmware records; the app only reads the records).
+- Headless `--keep-awake-state`, `--keep-awake-on`, `--keep-awake-off` and
+  `--auto-sleep-10|20|30` diagnostic modes for the app binary (results in
+  `/tmp/k10-keep-awake.log`).
 - Core modules: `BatteryAlertPolicy`, `BatteryHistory`/`BatterySparkline`/`BatteryDrain`,
   adaptive `IdleRefreshGate`, `DisconnectNotificationPolicy`, `AsleepPolicy`,
   `MenuBarDisplayMode`, and `KeepAwake` protocol guards/payloads.

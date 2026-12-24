@@ -139,7 +139,12 @@ final class MenuBarDisplayModeTests: XCTestCase {
         XCTAssertTrue(MenuBarDisplayMode.percentOnly.showsPercent)
         XCTAssertTrue(MenuBarDisplayMode.iconOnly.showsIcon)
         XCTAssertFalse(MenuBarDisplayMode.iconOnly.showsPercent)
-        XCTAssertEqual(Set(MenuBarDisplayMode.allCases).count, 3)
+        XCTAssertFalse(MenuBarDisplayMode.none.showsStatusItem)
+        XCTAssertFalse(MenuBarDisplayMode.none.showsIcon)
+        XCTAssertFalse(MenuBarDisplayMode.none.showsPercent)
+        XCTAssertTrue(MenuBarDisplayMode.iconAndPercent.showsStatusItem)
+        XCTAssertEqual(MenuBarDisplayMode.none.title, "None")
+        XCTAssertEqual(Set(MenuBarDisplayMode.allCases).count, 4)
     }
 
     func testAsleepPresentationNote() {

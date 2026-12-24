@@ -6,37 +6,37 @@ final class SettingsStore: ObservableObject {
     @Published var notificationsEnabled: Bool
     @Published var disconnectNotificationsEnabled: Bool
     @Published var menuBarDisplayMode: MenuBarDisplayMode
-    @Published var keepAwake: KeepAwakeViewState
+    @Published var autoSleep: AutoSleepViewState
 
     var onNotificationsChange: ((Bool) -> Void)?
     var onDisconnectChange: ((Bool) -> Void)?
     var onMenuBarDisplayModeChange: ((MenuBarDisplayMode) -> Void)?
-    var onKeepAwakeToggle: (() -> Void)?
+    var onSelectAutoSleep: ((AutoSleepSetting) -> Void)?
 
     init(
         notificationsEnabled: Bool,
         disconnectNotificationsEnabled: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
-        keepAwake: KeepAwakeViewState
+        autoSleep: AutoSleepViewState
     ) {
         self.notificationsEnabled = notificationsEnabled
         self.disconnectNotificationsEnabled = disconnectNotificationsEnabled
         self.menuBarDisplayMode = menuBarDisplayMode
-        self.keepAwake = keepAwake
+        self.autoSleep = autoSleep
     }
 
     func sync(
         notificationsEnabled: Bool,
         disconnectNotificationsEnabled: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
-        keepAwake: KeepAwakeViewState
+        autoSleep: AutoSleepViewState
     ) {
         if self.notificationsEnabled != notificationsEnabled { self.notificationsEnabled = notificationsEnabled }
         if self.disconnectNotificationsEnabled != disconnectNotificationsEnabled {
             self.disconnectNotificationsEnabled = disconnectNotificationsEnabled
         }
         if self.menuBarDisplayMode != menuBarDisplayMode { self.menuBarDisplayMode = menuBarDisplayMode }
-        if self.keepAwake != keepAwake { self.keepAwake = keepAwake }
+        if self.autoSleep != autoSleep { self.autoSleep = autoSleep }
     }
 }
 
@@ -78,29 +78,40 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
+                if store.menuBarDisplayMode == .none {
+                    Text("The menu bar item is hidden. The app keeps running and the Batteries widget stays updated. Reopen K10 Battery from Applications (or Spotlight) to show Settings again.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
 
-            Section("Keyboard") {
-                HStack(spacing: 8) {
-                    Toggle("Keep Awake (disable auto-sleep)", isOn: Binding(
-                        get: { store.keepAwake.isOn ?? false },
-                        set: { _ in store.onKeepAwakeToggle?() }
-                    ))
-                    .disabled(!store.keepAwake.canToggle || store.keepAwake.isBusy)
-                    if store.keepAwake.isBusy {
+            Section("Keyboard Auto-Sleep") {
+                if store.autoSleep.isBusy {
+                    HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
+                        Text("Updating…").foregroundStyle(.secondary)
                     }
                 }
-                Text(store.keepAwake.statusLine)
+                Picker("Auto-sleep", selection: Binding(
+                    get: { store.autoSleep.setting ?? .tenMinutes },
+                    set: { value in store.onSelectAutoSleep?(value) }
+                )) {
+                    ForEach(AutoSleepSetting.allCases, id: \.self) { setting in
+                        Text(setting.title).tag(setting)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                .disabled(!store.autoSleep.canChange || store.autoSleep.isBusy)
+                Text(store.autoSleep.statusLine)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Text("Keep Awake writes the keyboard's own auto-sleep setting over Bluetooth and restarts its Bluetooth module (reconnecting in a few seconds). Battery drains faster while Keep Awake is on.")
+                Text("Changing this writes the keyboard's own auto-sleep setting over Bluetooth and restarts its Bluetooth module (reconnecting in a few seconds). Never (Keep Awake) disables auto-sleep and drains the battery faster.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460)
+        .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

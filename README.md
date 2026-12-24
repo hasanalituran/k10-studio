@@ -56,20 +56,28 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
 - **Battery history:** the menu shows a sparkline of the last 24 h of verified readings
   and a drain estimate (`%/h · ~time left`) once there are at least 30 min of data. Up to
   14 days are kept locally in UserDefaults.
-- **Menu bar display:** Icon + Percent (default), Percent Only, or Icon Only in Settings.
+- **Menu bar display:** Icon + Percent (default), Percent Only, Icon Only, or None
+  (hidden; battery-widget-only) in Settings.
 - **Asleep indicator:** when the keyboard is connected but has had no input for its
   auto-sleep timeout, the menu shows "Asleep — press a key to wake".
-- **Keep Awake:** the menu reads the keyboard's own auto-sleep setting (read-only) and
-  shows "Auto-sleep: on — after 10/20/30 min" or "Keep Awake on — battery drains faster".
-  Toggling it asks for confirmation, then writes the keyboard's own setting over the
-  vendor maintenance protocol (feature `0x70` enable, `0x74` one-byte EEPROM write with
-  readback, `0x75` restart) and verifies both the live and saved byte after the module
-  reconnects. Firmware fingerprints are checked before anything else; any mismatch refuses
-  to run. Battery drains faster while Keep Awake is on. See
-  [`docs/keep-awake-design.md`](docs/keep-awake-design.md) for the evidence, guards, payloads
-  and failure handling.
+- **Auto-sleep setting (10 / 20 / 30 min or Never = Keep Awake):** the menu's
+  **Auto-sleep** submenu and the Settings window let you pick **After 10 minutes**,
+  **After 20 minutes**, **After 30 minutes**, or **Never (Keep Awake)**. The read-only
+  state is loaded on connect ("Auto-sleep: on — after 20 min" / "Keep Awake on — battery
+  drains faster"). Changing it asks for confirmation, then writes the keyboard's own
+  setting over the vendor maintenance protocol (feature `0x70` enable, one or two feature
+  `0x74` single-byte EEPROM writes — `0x7e74` sleep on/off, `0x7e76` timer mode `0/1/2` —
+  with readback, `0x75` restart) and verifies the live state and saved bytes after the
+  module reconnects. Firmware fingerprints are checked before anything else; any mismatch
+  refuses to run. Battery drains faster while Keep Awake is on. See
+  [`docs/keep-awake-design.md`](docs/keep-awake-design.md) for the evidence, guards, payloads,
+  the EEPROM map and failure handling.
+- **Menu bar display "None":** hides the menu bar item completely for people who only want
+  the Batteries widget. The app keeps running (refresh, notifications and the widget keep
+  working). Reopen **K10 Battery** from Applications or Spotlight to bring up Settings
+  again and switch the menu bar item back on.
 - **Settings…** (⌘,) opens a window with notifications, disconnect alerts, menu bar
-  display mode, and Keep Awake.
+  display mode, and the auto-sleep setting.
 
 ## Requirements
 
@@ -115,11 +123,17 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-pa
   in HID, so none is displayed.
 - No custom WidgetKit widget. Battery history and settings are local only.
 - **No firmware is flashed.** Battery refresh uses only the `B2 30` output report; normal
-  operation sends nothing else. The Keep Awake read path additionally sends `B2 25` and
-  feature `0x71`/`0x72` memory reads; the Keep Awake toggle (after explicit confirmation)
-  uses the vendor maintenance feature reports `0x70`, `0x74` and `0x75`, which write one
-  EEPROM byte (`0x7e74`) and restart the keyboard's Bluetooth module. See
-  [`docs/keep-awake-design.md`](docs/keep-awake-design.md) and `docs/research.md` for the
-  Bluetooth 0xB2 command map, the `B2 40` get-info reply, and why lighting customisation
-  is a USB cable-mode HFD feature (not available over Bluetooth and not implemented in
-  the app).
+  operation sends nothing else. The auto-sleep read path additionally sends `B2 25` and
+  feature `0x71`/`0x72` memory reads; changing the auto-sleep setting (after explicit
+  confirmation) uses the vendor maintenance feature reports `0x70`, `0x74` and `0x75`,
+  which write one or two EEPROM bytes (`0x7e74` sleep on/off, `0x7e76` timer mode) and
+  restart the keyboard's Bluetooth module.
+- **What the writable EEPROM holds:** the Bluetooth module's 255-byte storage region
+  (`0x7e00–0x7eff`) contains the sleep enable byte (`0x74`), the sleep timer mode (`0x76`),
+  a selector byte (`0x00`) and three opaque 38-byte records (`0x01/0x27/0x4d`) that the
+  firmware manages and factory reset clears; the rest is unused. The app only reads the
+  records and only writes the two sleep setting bytes. Keymap/lighting customisation is not
+  in this EEPROM; it is a USB cable-mode HFD feature of the main MCU (not implemented).
+  See `docs/research.md` for the Bluetooth 0xB2 command map, the `B2 40` get-info reply and
+  the EEPROM survey, and [`docs/keep-awake-design.md`](docs/keep-awake-design.md) for the
+  auto-sleep protocol.

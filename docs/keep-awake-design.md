@@ -1,4 +1,4 @@
-# Keep Awake (K10 auto-sleep toggle) — design & approval gate
+# Keep Awake / auto-sleep setting (K10) — design, EEPROM map & verification
 
 Status: **IMPLEMENTED & VERIFIED LIVE (2026-12-24).** Every probe before the user-approved
 write was read-only (`B2 25` version query and feature `0x71`/`0x72` memory reads). The
@@ -6,10 +6,12 @@ approved write test and its results are recorded under "Live verification" at th
 
 ## Goal
 
-Let the user turn the keyboard's own auto-sleep on or off ("Keep Awake") from the menu bar.
-Keep Awake ON means the keyboard stays awake; it drains the battery faster. The setting is
+Let the user choose the keyboard's own auto-sleep setting from the menu bar or Settings:
+**After 10 minutes**, **After 20 minutes**, **After 30 minutes**, or **Never (Keep Awake)**.
+Keep Awake means the keyboard stays awake; it drains the battery faster. The setting is
 stored in the keyboard's Bluetooth-module EEPROM and survives power cycles. It is the same
-setting the `Fn+S+O` key combination changes on the keyboard.
+setting the `Fn+S+O` (sleep on/off) and `Fn+S+L/R/T/Y` (timer) key combinations change on
+the keyboard.
 
 ## Hardware / firmware under test
 
@@ -42,6 +44,44 @@ same dispatcher at `0x2066a4`). K10 differs in the firmware-specific values:
 - `0x55` = auto-sleep **ON** (keyboard sleeps after the configured idle timer, default 10 min).
 - `0xaa` = auto-sleep **OFF** = **Keep Awake**.
 - EEPROM `0x00` = never saved; boot code turns any value other than `0x55`/`0xaa` into `0x55`.
+- Saved timer mode at EEPROM `0x7e76`: `0` → 10 min, `1` → 20 min, `2` → 30 min; other
+  values fall back to 10 min. Boot copies it to RAM `0x208ede` and writes the timeout
+  (600/1200/1800 s). The firmware's timer key handler (`0x206f20`) refuses to change the
+  timer while the live sleep byte is `0xaa` (Keep Awake).
+
+### Auto-sleep setting model
+
+| Setting | Live/saved sleep byte (`0x7e74`) | Timer mode (`0x7e76`) |
+| --- | --- | --- |
+| After 10 minutes | `0x55` (or `0x00` = unset default on disk) | `0` |
+| After 20 minutes | `0x55` (or `0x00` on disk) | `1` |
+| After 30 minutes | `0x55` (or `0x00` on disk) | `2` |
+| Never (Keep Awake) | `0xaa` | unchanged / unused |
+
+The core `KeepAwake.plannedWrites(from:to:)` turns the current state plus the requested
+setting into zero, one or two single-byte writes:
+
+- `.never` from auto-sleep on → write `0x7e74 = 0xaa`; from Keep Awake → no writes.
+- timer setting → write `0x7e76 = 0/1/2` if the timer byte differs; if Keep Awake is
+  active, also write `0x7e74 = 0x55` first. If both already match → no writes (no-op).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Inspect: connect + version + guards
+    Inspect --> Done: setting already active (no writes)
+    Inspect --> Enable: plannedWrites 1..2 bytes
+    Enable --> Write: feature 0x70
+    Write --> Readback: feature 0x74 per planned byte (addr, 1, value, checksum)
+    Readback --> Failed: window != before + planned writes (no restart)
+    Readback --> Restart: readback matches
+    Restart --> Reconnect: feature 0x75
+    Reconnect --> Verify: same serial reattached (<= 45 s)
+    Verify --> Done: state.setting == requested && window == before + writes
+    Verify --> Reconnect: post-restart mismatch, poll until deadline
+    Reconnect --> Failed: timeout or permanent guard mismatch
+    Done --> [*]
+    Failed --> [*]
+```
 
 ## Evidence collected (read-only, live + static)
 
@@ -87,13 +127,15 @@ operation at a time, same HID connection/serial; pause idle refresh while mutati
      vtable, live byte valid, EEPROM consistency rule);
    - `live == desired` → nothing to do (already in the requested state).
 2. **Enable maintenance protocol**: `SetReport(feature, 0x70, [0x70], 1)`.
-3. **Write exactly one EEPROM byte**:
-   `SetReport(feature, 0x74, [0x74, 0x74, 0x7e, 0x00, 0x00, 0x01, 0x00, desired, checksum], 9)`
-   where `checksum = (-sum(first 8 bytes)) & 0xff` (`0xef` for `0xaa`, `0x44` for `0x55`).
-   Address bytes are the little-endian EEPROM address `0x00007e74`.
-4. **Readback**: read `0xff007e70` (32 B) and require byte 4 == desired and all other 31
-   bytes identical to the pre-write window. If this fails → stop, report
-   `verificationFailed`; do **not** retry automatically.
+3. **Write the planned EEPROM bytes** (one or two single-byte feature `0x74` writes):
+   `SetReport(feature, 0x74, [0x74, addr0, addr1, addr2, addr3, 0x01, 0x00, value, checksum], 9)`
+   where the address is little-endian (`0x7e74` = `74 7e 00 00`, `0x7e76` = `76 7e 00 00`)
+   and `checksum = (-sum(first 8 bytes)) & 0xff` (`0xef` for `0xaa`, `0x44` for `0x55`; the
+   timer payloads are computed the same way). Planned writes are applied in order: sleep
+   byte (`0x7e74`) first, then timer byte (`0x7e76`).
+4. **Readback**: read `0xff007e70` (32 B) and require it to equal the pre-write window with
+   exactly the planned writes applied (`validateWindowReadback`). If this fails → stop,
+   report `readbackFailed`; do **not** restart or retry automatically.
 5. **Restart module**: `SetReport(feature, 0x75, [0x75, 0, 0, 0, 0, 0, 0, 0x8b], 8)`. The
    acknowledgement may be lost; success is never inferred from this call.
 6. **Wait for reconnect** (up to 45 s, polling every ~0.3 s; same serial only). A wake
@@ -102,8 +144,11 @@ operation at a time, same HID connection/serial; pause idle refresh while mutati
    re-checks the state read-only on the next attach). Once reconnected:
    - version query exact match;
    - guard fingerprints still match (module rebooted into the same firmware);
-   - app object pointer at `0x200414` → vtable `0x208d5c`; live byte `+0x124 == desired`;
-   - EEPROM window: byte 4 == desired, all other bytes identical to the pre-write window.
+   - app object pointer at `0x200414` → vtable `0x208d5c`; live state represents the
+     requested setting (`live == 0x55` + `timerMode == 0/1/2`, or `live == 0xaa` for Keep
+     Awake);
+   - EEPROM window equals the pre-write window with exactly the planned writes applied;
+     saved/live consistency is enforced by `evaluateGuards`.
    Success only if all checks pass. Otherwise report `verificationFailed` with the last
    observed values; no automatic retry. (Re-reading later is safe and can confirm.)
 7. **HID object handling**: after `0x75` the device detaches and reattaches; the controller
@@ -156,6 +201,42 @@ after read-only verification shows the state did not change.
   Report actual results; if anything is unexpected, stop and leave the keyboard in a
   verified state.
 
+
+## EEPROM map (all storage access sites in K10_OTA_V01.06)
+
+The firmware's storage helpers are `0x174b4` (read: `(buffer, offset, length)` relative to
+base `0x7e00`) and `0x174fa` (write). Every call site in the OTA image:
+
+- `0x206b4e` read offset `0x74` → live sleep byte at app object `+0x124`;
+- `0x206b78` read offset `0x76` → static timer-mode mirror `0x208ede`;
+- `0x206b6c` → `0x208114` read offset `0x00` (selector, valid `1`/`2`, else `0`) and
+  `0x2080dc` read 38-byte record at `1 + 0x26 * selector`;
+- `0x206ed2` / `0x206eec` write offset `0x74` (sleep off `0xaa` / on `0x55`);
+- `0x206f6c` write offset `0x76` (timer mode `0/1/2`) — skipped while live sleep is `0xaa`;
+- `0x2081b6`, `0x208220`, `0x2081f2` → write selector / 38-byte record (opaque 34-byte
+  payload with `0x80` validity byte; read at boot / on events and on `0x208138` check);
+- `0x20825e`, `0x208268`, `0x208272` factory reset writes of `0`, `0x74`, `0x76` (value 0);
+- `0x20829e` factory reset writes zeros over the three 38-byte records (`1 + 0x26*i`, i<3).
+
+Resulting 255-byte layout (`0x7e00..0x7eff`):
+
+| Offset | Size | Live content | Meaning |
+| --- | --- | --- | --- |
+| `0x00` | 1 | `0x00` | selector for the 3 records (valid 1/2, else 0) |
+| `0x01`–`0x26` | 38 | `80 c2 20 00 … 08 00` | opaque record slot 0 |
+| `0x27`–`0x4c` | 38 | `80 c2 20 00 … 08 00` | opaque record slot 1 |
+| `0x4d`–`0x72` | 38 | `80 c2 20 00 … 08 00` | opaque record slot 2 |
+| `0x73` | 1 | `0x00` | unused |
+| `0x74` | 1 | `0x55` (was `0x00`) | sleep enable: `0x55` on / `0xaa` Keep Awake |
+| `0x75` | 1 | `0x00` | unused |
+| `0x76` | 1 | `0x00` | sleep timer mode: `0` 10 min, `1` 20 min, `2` 30 min |
+| `0x77`–`0xfe` | 137 | zeros | unused |
+
+The three records are firmware-managed state (3 × 38 bytes, cleared by factory reset
+`0x208226`); their 34-byte payload semantics are not established. The app **reads** them
+only as part of the 32-byte readback window sanity check and never writes them. There are
+no other app-level user settings in this storage; keymap/lighting live on the Sonix main
+MCU and need USB HFD, not this EEPROM.
 
 ## Live verification (2026-12-24)
 

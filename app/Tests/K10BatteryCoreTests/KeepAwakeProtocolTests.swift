@@ -312,50 +312,186 @@ final class KeepAwakeProtocolTests: XCTestCase {
         var after = KeepAwakeGolden.input()
         after.liveSleep = [0xAA]
         after.eepromWindow[4] = 0xAA
+        let writes = [KeepAwakeByteWrite(address: KeepAwake.eepromSleepAddress, offset: 4, value: 0xAA)]
         let result = KeepAwake.verifyAfterRestart(
             beforeWindow: KeepAwakeGolden.eepromWindow,
+            writes: writes,
             input: after,
-            desired: 0xAA
+            desired: .never
         )
         guard case .valid(let state) = result else { return XCTFail("expected valid, got \(result)") }
         XCTAssertTrue(state.keepAwake)
         XCTAssertEqual(state.saved, 0xAA)
+        XCTAssertEqual(state.setting, .never)
     }
 
     func testVerifyAfterRestartFailures() {
+        let sleepWrite = [KeepAwakeByteWrite(address: KeepAwake.eepromSleepAddress, offset: 4, value: 0xAA)]
+
         var neighbor = KeepAwakeGolden.input()
         neighbor.liveSleep = [0xAA]
         neighbor.eepromWindow[4] = 0xAA
         neighbor.eepromWindow[2] = 0x01
         XCTAssertEqual(
-            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, input: neighbor, desired: 0xAA),
+            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, writes: sleepWrite, input: neighbor, desired: .never),
             .invalid(.postRestartNeighborMismatch)
         )
 
-        var liveMismatch = KeepAwakeGolden.input()
-        liveMismatch.liveSleep = [0xAA]
-        liveMismatch.eepromWindow[4] = 0xAA
+        // The keyboard rebooted but still reports the old setting.
+        var oldSetting = KeepAwakeGolden.input()
+        oldSetting.liveSleep = [0x55]
+        oldSetting.eepromWindow[4] = 0x00
         XCTAssertEqual(
-            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, input: liveMismatch, desired: 0x55),
-            .invalid(.postRestartLiveMismatch)
+            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, writes: sleepWrite, input: oldSetting, desired: .never),
+            .invalid(.postRestartSettingMismatch)
         )
 
-        // Turning Keep Awake off: the live byte is 0x55 but the saved byte is still the factory
-        // default 0x00, so the write did not persist (evaluateGuards accepts 0x55/0x00).
-        var savedMismatch = KeepAwakeGolden.input()
-        savedMismatch.liveSleep = [0x55]
-        savedMismatch.eepromWindow[4] = 0x00
+        // Keep Awake is active but a 20-minute timer was requested.
+        var keepAwakeStillOn = KeepAwakeGolden.input()
+        keepAwakeStillOn.liveSleep = [0xAA]
+        keepAwakeStillOn.eepromWindow[4] = 0xAA
+        let twoWrites = [
+            KeepAwakeByteWrite(address: KeepAwake.eepromSleepAddress, offset: 4, value: 0x55),
+            KeepAwakeByteWrite(address: KeepAwake.eepromTimerAddress, offset: 6, value: 1),
+        ]
         XCTAssertEqual(
-            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, input: savedMismatch, desired: 0x55),
-            .invalid(.postRestartSavedMismatch)
+            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, writes: twoWrites, input: keepAwakeStillOn, desired: .twentyMinutes),
+            .invalid(.postRestartSettingMismatch)
+        )
+
+        // Timer write did not persist: live is fine but the window still has the old timer byte.
+        var timerNotPersisted = KeepAwakeGolden.input()
+        timerNotPersisted.eepromWindow[6] = 2
+        let timerWrites = [KeepAwakeByteWrite(address: KeepAwake.eepromTimerAddress, offset: 6, value: 1)]
+        XCTAssertEqual(
+            KeepAwake.verifyAfterRestart(
+                beforeWindow: KeepAwakeGolden.eepromWindow,
+                writes: timerWrites,
+                input: timerNotPersisted,
+                desired: .twentyMinutes
+            ),
+            .invalid(.postRestartSettingMismatch)
+        )
+        // Live state says 10 minutes but the EEPROM window still holds the old timer byte:
+        // the planned write is not visible, so the readback check rejects it.
+        var windowStale = KeepAwakeGolden.input()
+        windowStale.eepromWindow[6] = 0
+        XCTAssertEqual(
+            KeepAwake.verifyAfterRestart(
+                beforeWindow: KeepAwakeGolden.eepromWindow,
+                writes: timerWrites,
+                input: windowStale,
+                desired: .tenMinutes
+            ),
+            .invalid(.postRestartNeighborMismatch)
         )
 
         var guardBroken = KeepAwakeGolden.input()
         guardBroken.versionReply[3] ^= 1
         XCTAssertEqual(
-            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, input: guardBroken, desired: 0x55),
+            KeepAwake.verifyAfterRestart(beforeWindow: KeepAwakeGolden.eepromWindow, writes: sleepWrite, input: guardBroken, desired: .never),
             .invalid(.versionMismatch)
         )
+    }
+
+    // MARK: Auto-sleep setting planning
+
+    private func state(live: UInt8, saved: UInt8, timer: UInt8) -> KeepAwakeReadState {
+        KeepAwakeReadState(live: live, saved: saved, timerMode: timer, appObjectAddress: 0x20C86C, maintenanceObjectAddress: 0x20CB1C)
+    }
+
+    func testAutoSleepSettingMapping() {
+        XCTAssertEqual(AutoSleepSetting.from(timerMode: 0), .tenMinutes)
+        XCTAssertEqual(AutoSleepSetting.from(timerMode: 1), .twentyMinutes)
+        XCTAssertEqual(AutoSleepSetting.from(timerMode: 2), .thirtyMinutes)
+        XCTAssertEqual(AutoSleepSetting.from(timerMode: 9), .tenMinutes)
+        XCTAssertEqual(AutoSleepSetting.tenMinutes.minutes, 10)
+        XCTAssertEqual(AutoSleepSetting.twentyMinutes.minutes, 20)
+        XCTAssertEqual(AutoSleepSetting.thirtyMinutes.minutes, 30)
+        XCTAssertNil(AutoSleepSetting.never.minutes)
+        XCTAssertEqual(AutoSleepSetting.tenMinutes.timerMode, 0)
+        XCTAssertEqual(AutoSleepSetting.twentyMinutes.timerMode, 1)
+        XCTAssertEqual(AutoSleepSetting.thirtyMinutes.timerMode, 2)
+        XCTAssertNil(AutoSleepSetting.never.timerMode)
+        XCTAssertEqual(AutoSleepSetting.tenMinutes.sleepByte, 0x55)
+        XCTAssertEqual(AutoSleepSetting.never.sleepByte, 0xAA)
+        XCTAssertEqual(AutoSleepSetting.allCases.count, 4)
+        XCTAssertEqual(AutoSleepSetting.tenMinutes.title, "After 10 minutes")
+        XCTAssertEqual(AutoSleepSetting.never.title, "Never (Keep Awake)")
+        XCTAssertEqual(state(live: 0x55, saved: 0x00, timer: 1).setting, .twentyMinutes)
+        XCTAssertEqual(state(live: 0xAA, saved: 0xAA, timer: 1).setting, .never)
+    }
+
+    func testPlannedWritesForTimerChangeOnly() {
+        let current = state(live: 0x55, saved: 0x00, timer: 0)
+        XCTAssertEqual(KeepAwake.plannedWrites(from: current, to: .twentyMinutes), [
+            KeepAwakeByteWrite(address: 0x7E76, offset: 6, value: 1),
+        ])
+        XCTAssertEqual(KeepAwake.plannedWrites(from: current, to: .thirtyMinutes), [
+            KeepAwakeByteWrite(address: 0x7E76, offset: 6, value: 2),
+        ])
+        XCTAssertEqual(KeepAwake.plannedWrites(from: current, to: .tenMinutes), [])
+        XCTAssertEqual(KeepAwake.plannedWrites(from: state(live: 0x55, saved: 0x55, timer: 1), to: .twentyMinutes), [])
+    }
+
+    func testPlannedWritesForKeepAwakeAndBack() {
+        let on = state(live: 0x55, saved: 0x00, timer: 0)
+        XCTAssertEqual(KeepAwake.plannedWrites(from: on, to: .never), [
+            KeepAwakeByteWrite(address: 0x7E74, offset: 4, value: 0xAA),
+        ])
+        let keepAwake = state(live: 0xAA, saved: 0xAA, timer: 0)
+        XCTAssertEqual(KeepAwake.plannedWrites(from: keepAwake, to: .never), [])
+        // Leaving Keep Awake for a timer writes both the sleep byte and the timer byte.
+        XCTAssertEqual(KeepAwake.plannedWrites(from: keepAwake, to: .twentyMinutes), [
+            KeepAwakeByteWrite(address: 0x7E74, offset: 4, value: 0x55),
+            KeepAwakeByteWrite(address: 0x7E76, offset: 6, value: 1),
+        ])
+        // The timer byte already matches: only the sleep byte is written.
+        XCTAssertEqual(KeepAwake.plannedWrites(from: state(live: 0xAA, saved: 0xAA, timer: 2), to: .thirtyMinutes), [
+            KeepAwakeByteWrite(address: 0x7E74, offset: 4, value: 0x55),
+        ])
+    }
+
+    func testTimerWritePayload() {
+        let payload = KeepAwake.writeBytePayload(address: KeepAwake.eepromTimerAddress, value: 1)
+        XCTAssertEqual(payload, [0x74, 0x76, 0x7E, 0x00, 0x00, 0x01, 0x00, 0x01, 0x96])
+        XCTAssertEqual(payload.reduce(0) { ($0 + Int($1)) & 0xFF }, 0)
+        XCTAssertEqual(KeepAwake.eepromTimerAddress, 0x7E76)
+        XCTAssertEqual(KeepAwake.eepromTimerAddress, KeepAwake.eepromBase + KeepAwake.eepromTimerOffset)
+        // One-byte write with a different address keeps the same shape.
+        let sleep = KeepAwake.writeBytePayload(address: KeepAwake.eepromSleepAddress, value: 0xAA)
+        XCTAssertEqual(sleep, KeepAwake.writeSleepPayload(desired: 0xAA))
+    }
+
+    func testWindowReadbackWithMultipleWrites() {
+        let before = KeepAwakeGolden.eepromWindow
+        let writes = [
+            KeepAwakeByteWrite(address: 0x7E74, offset: 4, value: 0x55),
+            KeepAwakeByteWrite(address: 0x7E76, offset: 6, value: 1),
+        ]
+        var after = before
+        after[4] = 0x55
+        after[6] = 1
+        XCTAssertTrue(KeepAwake.validateWindowReadback(before: before, after: after, writes: writes))
+        // Only one of the two writes landed.
+        var partial = before
+        partial[4] = 0x55
+        XCTAssertFalse(KeepAwake.validateWindowReadback(before: before, after: partial, writes: writes))
+        // An unplanned byte changed.
+        var extra = after
+        extra[1] = 0x09
+        XCTAssertFalse(KeepAwake.validateWindowReadback(before: before, after: extra, writes: writes))
+        // Wrong value.
+        var wrong = before
+        wrong[4] = 0x55
+        wrong[6] = 2
+        XCTAssertFalse(KeepAwake.validateWindowReadback(before: before, after: wrong, writes: writes))
+        // Invalid write offset or length is rejected.
+        let badOffset = [KeepAwakeByteWrite(address: 0x7E00, offset: 32, value: 0)]
+        XCTAssertFalse(KeepAwake.validateWindowReadback(before: before, after: before, writes: badOffset))
+        XCTAssertFalse(KeepAwake.validateWindowReadback(before: Array(before.dropLast()), after: after, writes: writes))
+        // Empty writes require an unchanged window.
+        XCTAssertTrue(KeepAwake.validateWindowReadback(before: before, after: before, writes: []))
     }
 
     func testHeapPointerValidation() {
@@ -373,7 +509,7 @@ final class KeepAwakeProtocolTests: XCTestCase {
             .singletonPointerOutOfRange, .maintenanceObjectMismatch, .maintenanceBusy,
             .maintenanceVtableMismatch, .appObjectPointerOutOfRange, .appObjectVtableMismatch,
             .liveSleepInvalid, .eepromWindowInvalid, .eepromStateInconsistent,
-            .postRestartLiveMismatch, .postRestartSavedMismatch, .postRestartNeighborMismatch,
+            .postRestartSettingMismatch, .postRestartNeighborMismatch,
         ]
         for failure in failures {
             XCTAssertFalse(failure.message.isEmpty)

@@ -7,9 +7,10 @@ import os
 /// through the vendor maintenance protocol documented in `docs/keep-awake-design.md`.
 ///
 /// Read-only operations: `B2 25` version query and feature `0x71`/`0x72` memory reads.
-/// Write operation: feature `0x70` enable, feature `0x74` single-byte EEPROM write with
-/// readback, feature `0x75` restart, then fresh read-only verification after reconnect.
-/// All steps run on the main thread; waits are non-blocking so the menu stays responsive.
+/// Write operation: feature `0x70` enable, one or two feature `0x74` single-byte EEPROM
+/// writes (`0x7e74` sleep enable, `0x7e76` timer mode) with readback, feature `0x75` restart,
+/// then fresh read-only verification after reconnect. All steps run on the main thread;
+/// waits are non-blocking so the menu stays responsive.
 final class KeepAwakeController {
     enum Failure: Error, Equatable {
         case deviceUnavailable
@@ -34,7 +35,7 @@ final class KeepAwakeController {
             case .versionQueryFailed: return "The keyboard did not answer the firmware version query."
             case .readFailed: return "Reading keyboard memory failed."
             case .guardRejected(let failure):
-                return "Keep Awake is not supported on this keyboard: \(failure.message)"
+                return "Auto-sleep is not supported on this keyboard: \(failure.message)"
             case .enableFailed: return "The keyboard did not accept the maintenance enable command."
             case .writeFailed: return "The keyboard did not accept the setting write."
             case .readbackFailed: return "The saved setting could not be verified; nothing was restarted."
@@ -42,7 +43,7 @@ final class KeepAwakeController {
             case .deviceChanged: return "A different device appeared after the restart."
             case .verificationFailed(let failure):
                 return "The setting could not be verified after restart: \(failure.message)"
-            case .busy: return "Another Keep Awake operation is already running."
+            case .busy: return "Another auto-sleep operation is already running."
             }
         }
     }
@@ -66,7 +67,7 @@ final class KeepAwakeController {
 
     // MARK: - Public API
 
-    /// Read-only: version query + every guard + live and saved sleep byte. No writes.
+    /// Read-only: version query + every guard + live and saved sleep byte and timer mode. No writes.
     func readState(completion: @escaping (Result<KeepAwakeReadState, Failure>) -> Void) {
         guard !isBusy else { completion(.failure(.busy)); return }
         isBusy = true
@@ -93,12 +94,11 @@ final class KeepAwakeController {
         }
     }
 
-    /// Toggle Keep Awake: `on == true` disables the keyboard auto-sleep (writes 0xaa),
-    /// `on == false` restores auto-sleep (writes 0x55). Only call after explicit user consent.
-    func setKeepAwake(_ on: Bool, completion: @escaping (Result<OperationResult, Failure>) -> Void) {
+    /// Apply the keyboard's auto-sleep setting: 10/20/30 minutes or never (Keep Awake).
+    /// Only call after explicit user consent. Writes only the bytes that differ.
+    func apply(_ setting: AutoSleepSetting, completion: @escaping (Result<OperationResult, Failure>) -> Void) {
         guard !isBusy else { completion(.failure(.busy)); return }
         isBusy = true
-        let desired = KeepAwake.desiredValue(keepAwake: on)
 
         connect { [weak self] result in
             guard let self else { return }
@@ -124,29 +124,32 @@ final class KeepAwakeController {
                 }
                 let state = payload.state
                 let beforeWindow = payload.input.eepromWindow
-                if state.live == desired {
+                let writes = KeepAwake.plannedWrites(from: state, to: setting)
+                if writes.isEmpty {
                     self.disconnect()
                     self.complete(completion, .success(OperationResult(state: state, changed: false)))
                     return
                 }
 
-                self.log.info("keep-awake write starting: live=\(state.live, privacy: .public) desired=\(desired, privacy: .public)")
+                self.log.info("auto-sleep write starting: setting=\(setting.rawValue, privacy: .public) writes=\(writes.count, privacy: .public) live=\(state.live, privacy: .public) timer=\(state.timerMode, privacy: .public)")
                 // From here on an uncertain outcome is never retried automatically.
                 guard self.setFeature(KeepAwake.enablePayload()) else {
                     self.disconnect()
                     self.complete(completion, .failure(.enableFailed))
                     return
                 }
-                guard self.setFeature(KeepAwake.writeSleepPayload(desired: desired)) else {
-                    self.disconnect()
-                    self.complete(completion, .failure(.writeFailed))
-                    return
+                for write in writes {
+                    guard self.setFeature(KeepAwake.writeBytePayload(address: write.address, value: write.value)) else {
+                        self.disconnect()
+                        self.complete(completion, .failure(.writeFailed))
+                        return
+                    }
                 }
                 guard let afterWindow = self.memoryRead(
                     address: KeepAwake.eepromEscape | KeepAwake.eepromWindowAddress,
                     length: KeepAwake.eepromWindowLength
-                ), KeepAwake.validateWriteReadback(before: beforeWindow, after: afterWindow, desired: desired) else {
-                    self.log.error("keep-awake readback failed after write")
+                ), KeepAwake.validateWindowReadback(before: beforeWindow, after: afterWindow, writes: writes) else {
+                    self.log.error("auto-sleep readback failed after write")
                     self.disconnect()
                     self.complete(completion, .failure(.readbackFailed))
                     return
@@ -159,7 +162,8 @@ final class KeepAwakeController {
                     serial: originalSerial,
                     deadline: Date().addingTimeInterval(self.reconnectTimeout),
                     beforeWindow: beforeWindow,
-                    desired: desired,
+                    writes: writes,
+                    desired: setting,
                     lastFailure: nil,
                     completion: completion
                 )
@@ -377,7 +381,8 @@ final class KeepAwakeController {
         serial: String,
         deadline: Date,
         beforeWindow: [UInt8],
-        desired: UInt8,
+        writes: [KeepAwakeByteWrite],
+        desired: AutoSleepSetting,
         lastFailure: Failure?,
         completion: @escaping (Result<OperationResult, Failure>) -> Void
     ) {
@@ -395,7 +400,7 @@ final class KeepAwakeController {
                 } else {
                     self.scheduleReconnectAttempt(
                         serial: serial, deadline: deadline, beforeWindow: beforeWindow,
-                        desired: desired, lastFailure: lastFailure, completion: completion
+                        writes: writes, desired: desired, lastFailure: lastFailure, completion: completion
                     )
                 }
             case .success:
@@ -406,7 +411,7 @@ final class KeepAwakeController {
                 }
                 self.verifyAfterReconnect(
                     serial: serial, deadline: deadline, beforeWindow: beforeWindow,
-                    desired: desired, lastFailure: lastFailure, completion: completion
+                    writes: writes, desired: desired, lastFailure: lastFailure, completion: completion
                 )
             }
         }
@@ -416,7 +421,8 @@ final class KeepAwakeController {
         serial: String,
         deadline: Date,
         beforeWindow: [UInt8],
-        desired: UInt8,
+        writes: [KeepAwakeByteWrite],
+        desired: AutoSleepSetting,
         lastFailure: Failure?,
         completion: @escaping (Result<OperationResult, Failure>) -> Void
     ) {
@@ -426,7 +432,7 @@ final class KeepAwakeController {
                 self.disconnect()
                 self.scheduleReconnectAttempt(
                     serial: serial, deadline: deadline, beforeWindow: beforeWindow,
-                    desired: desired, lastFailure: lastFailure, completion: completion
+                    writes: writes, desired: desired, lastFailure: lastFailure, completion: completion
                 )
                 return
             }
@@ -436,25 +442,26 @@ final class KeepAwakeController {
             case .failure(.readFailed):
                 self.scheduleReconnectAttempt(
                     serial: serial, deadline: deadline, beforeWindow: beforeWindow,
-                    desired: desired, lastFailure: lastFailure, completion: completion
+                    writes: writes, desired: desired, lastFailure: lastFailure, completion: completion
                 )
             case .failure(let failure):
                 self.complete(completion, .failure(.verificationFailed(Self.guardFailure(from: failure) ?? .versionMismatch)))
             case .success(let payload):
                 let result = KeepAwake.verifyAfterRestart(
-                    beforeWindow: beforeWindow, input: payload.input, desired: desired
+                    beforeWindow: beforeWindow, writes: writes, input: payload.input, desired: desired
                 )
                 switch result {
                 case .valid(let state):
-                    self.log.info("keep-awake verified after restart: live=\(state.live, privacy: .public)")
+                    self.log.info("auto-sleep verified after restart: live=\(state.live, privacy: .public) timer=\(state.timerMode, privacy: .public)")
                     self.complete(completion, .success(OperationResult(state: state, changed: true)))
                 case .invalid(let guardFailure):
                     switch guardFailure {
-                    case .postRestartLiveMismatch, .postRestartSavedMismatch, .postRestartNeighborMismatch, .eepromStateInconsistent:
+                    case .postRestartSettingMismatch, .postRestartNeighborMismatch, .eepromStateInconsistent:
                         // The module may still be settling; keep polling until the deadline.
                         self.scheduleReconnectAttempt(
                             serial: serial, deadline: deadline, beforeWindow: beforeWindow,
-                            desired: desired, lastFailure: .verificationFailed(guardFailure), completion: completion
+                            writes: writes, desired: desired, lastFailure: .verificationFailed(guardFailure),
+                            completion: completion
                         )
                     default:
                         self.complete(completion, .failure(.verificationFailed(guardFailure)))
@@ -468,14 +475,15 @@ final class KeepAwakeController {
         serial: String,
         deadline: Date,
         beforeWindow: [UInt8],
-        desired: UInt8,
+        writes: [KeepAwakeByteWrite],
+        desired: AutoSleepSetting,
         lastFailure: Failure?,
         completion: @escaping (Result<OperationResult, Failure>) -> Void
     ) {
         DispatchQueue.main.asyncAfter(deadline: .now() + reconnectPollInterval) { [weak self] in
             self?.reconnectAttempt(
                 serial: serial, deadline: deadline, beforeWindow: beforeWindow,
-                desired: desired, lastFailure: lastFailure, completion: completion
+                writes: writes, desired: desired, lastFailure: lastFailure, completion: completion
             )
         }
     }

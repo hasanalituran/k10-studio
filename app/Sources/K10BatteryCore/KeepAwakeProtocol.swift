@@ -1,5 +1,54 @@
 import Foundation
 
+/// The keyboard's own auto-sleep setting: sleep after 10/20/30 minutes, or never (Keep Awake).
+public enum AutoSleepSetting: String, CaseIterable, Equatable, Codable {
+    case tenMinutes
+    case twentyMinutes
+    case thirtyMinutes
+    case never
+
+    public var title: String {
+        switch self {
+        case .tenMinutes: return "After 10 minutes"
+        case .twentyMinutes: return "After 20 minutes"
+        case .thirtyMinutes: return "After 30 minutes"
+        case .never: return "Never (Keep Awake)"
+        }
+    }
+
+    public var minutes: Int? {
+        switch self {
+        case .tenMinutes: return 10
+        case .twentyMinutes: return 20
+        case .thirtyMinutes: return 30
+        case .never: return nil
+        }
+    }
+
+    /// Timer mode byte stored at EEPROM `0x7e76`; nil for Keep Awake (timer unused).
+    public var timerMode: UInt8? {
+        switch self {
+        case .tenMinutes: return 0
+        case .twentyMinutes: return 1
+        case .thirtyMinutes: return 2
+        case .never: return nil
+        }
+    }
+
+    /// Live/saved sleep byte: 0x55 auto-sleep on, 0xaa auto-sleep off (Keep Awake).
+    public var sleepByte: UInt8 {
+        self == .never ? KeepAwake.sleepOff : KeepAwake.sleepOn
+    }
+
+    public static func from(timerMode: UInt8) -> AutoSleepSetting {
+        switch timerMode {
+        case 1: return .twentyMinutes
+        case 2: return .thirtyMinutes
+        default: return .tenMinutes
+        }
+    }
+}
+
 /// K10 Keep Awake protocol knowledge. Everything here is firmware-build specific and fails
 /// closed: any guard mismatch rejects the device instead of interpreting or writing it.
 ///
@@ -61,6 +110,8 @@ public enum KeepAwake {
     public static let eepromSize: UInt32 = 0xFF
     public static let eepromSleepOffset: UInt32 = 0x74
     public static let eepromSleepAddress: UInt32 = 0x7E74
+    public static let eepromTimerOffset: UInt32 = 0x76
+    public static let eepromTimerAddress: UInt32 = 0x7E76
     /// 32-byte EEPROM window read; the sleep byte is at index 4 (0x7e74), the timer mode at index 6.
     public static let eepromWindowAddress: UInt32 = 0x7E70
     public static let eepromWindowLength = 32
@@ -112,9 +163,9 @@ public enum KeepAwake {
         [featureEnable]
     }
 
-    /// Feature 0x74 single-byte EEPROM write: `[0x74, 0x74, 0x7e, 0x00, 0x00, 0x01, 0x00, desired, checksum]`.
-    public static func writeSleepPayload(desired: UInt8) -> [UInt8] {
-        let address = eepromSleepAddress
+    /// Feature 0x74 single-byte EEPROM write with a little-endian address and checksum:
+    /// `[0x74, addr0, addr1, addr2, addr3, 0x01, 0x00, value, checksum]`.
+    public static func writeBytePayload(address: UInt32, value: UInt8) -> [UInt8] {
         var payload: [UInt8] = [
             featureWrite,
             UInt8(address & 0xFF),
@@ -123,10 +174,16 @@ public enum KeepAwake {
             UInt8((address >> 24) & 0xFF),
             0x01,
             0x00,
-            desired,
+            value,
         ]
         payload.append(checksum(payload))
         return payload
+    }
+
+    /// Feature 0x74 single-byte write of the sleep byte at `0x7e74`:
+    /// `[0x74, 0x74, 0x7e, 0x00, 0x00, 0x01, 0x00, desired, checksum]`.
+    public static func writeSleepPayload(desired: UInt8) -> [UInt8] {
+        writeBytePayload(address: eepromSleepAddress, value: desired)
     }
 
     /// Feature 0x75 restart payload: `[0x75, 0, 0, 0, 0, 0, 0, 0x8b]`.
@@ -172,8 +229,7 @@ public enum KeepAwakeGuardFailure: String, Equatable {
     case liveSleepInvalid
     case eepromWindowInvalid
     case eepromStateInconsistent
-    case postRestartLiveMismatch
-    case postRestartSavedMismatch
+    case postRestartSettingMismatch
     case postRestartNeighborMismatch
 
     public var message: String {
@@ -191,8 +247,7 @@ public enum KeepAwakeGuardFailure: String, Equatable {
         case .liveSleepInvalid: return "Keyboard sleep setting has an unexpected value."
         case .eepromWindowInvalid: return "Saved sleep setting has an unexpected value."
         case .eepromStateInconsistent: return "Saved and live sleep settings disagree."
-        case .postRestartLiveMismatch: return "Sleep setting did not change after restart."
-        case .postRestartSavedMismatch: return "Saved sleep setting did not change after restart."
+        case .postRestartSettingMismatch: return "Auto-sleep setting did not change after restart."
         case .postRestartNeighborMismatch: return "Adjacent settings changed unexpectedly after restart."
         }
     }
@@ -224,6 +279,24 @@ public struct KeepAwakeReadState: Equatable {
     /// True when Keep Awake is active (auto-sleep disabled).
     public var keepAwake: Bool { live == KeepAwake.sleepOff }
     public var timerMinutes: Int { KeepAwake.timerMinutes(timerMode: timerMode) }
+    /// The complete auto-sleep setting represented by the live state.
+    public var setting: AutoSleepSetting {
+        keepAwake ? .never : AutoSleepSetting.from(timerMode: timerMode)
+    }
+}
+
+/// One planned single-byte EEPROM write: absolute EEPROM address, its index in the 32-byte
+/// readback window, and the value to store.
+public struct KeepAwakeByteWrite: Equatable {
+    public let address: UInt32
+    public let offset: Int
+    public let value: UInt8
+
+    public init(address: UInt32, offset: Int, value: UInt8) {
+        self.address = address
+        self.offset = offset
+        self.value = value
+    }
 }
 
 public enum KeepAwakeGuardResult: Equatable {
@@ -284,17 +357,50 @@ public struct KeepAwakeGuardInput: Equatable {
 }
 
 public extension KeepAwake {
+    /// Plan the single-byte writes needed to move from the current state to `setting`.
+    /// Keep Awake (`.never`) writes the sleep byte (0x7e74 = 0xaa) and leaves the timer byte.
+    /// A timer setting writes the timer byte (0x7e76 = 0/1/2) when it differs, and also the
+    /// sleep byte (0x7e74 = 0x55) when Keep Awake was previously active. No writes means the
+    /// requested setting is already active.
+    static func plannedWrites(from state: KeepAwakeReadState, to setting: AutoSleepSetting) -> [KeepAwakeByteWrite] {
+        var writes: [KeepAwakeByteWrite] = []
+        if state.live != setting.sleepByte {
+            writes.append(KeepAwakeByteWrite(
+                address: eepromSleepAddress,
+                offset: eepromWindowSleepIndex,
+                value: setting.sleepByte
+            ))
+        }
+        if let mode = setting.timerMode, state.timerMode != mode {
+            writes.append(KeepAwakeByteWrite(
+                address: eepromTimerAddress,
+                offset: eepromWindowTimerIndex,
+                value: mode
+            ))
+        }
+        return writes
+    }
+
+    /// True when `after` equals `before` with exactly the planned writes applied.
+    static func validateWindowReadback(before: [UInt8], after: [UInt8], writes: [KeepAwakeByteWrite]) -> Bool {
+        guard before.count == eepromWindowLength, after.count == eepromWindowLength else { return false }
+        var expected = before
+        for write in writes {
+            guard write.offset >= 0, write.offset < eepromWindowLength else { return false }
+            expected[write.offset] = write.value
+        }
+        return after == expected
+    }
+
     /// True when the 32-byte EEPROM window differs from `before` in exactly the sleep byte,
     /// and that byte equals `desired`.
     static func validateWriteReadback(before: [UInt8], after: [UInt8], desired: UInt8) -> Bool {
-        guard before.count == eepromWindowLength,
-              after.count == eepromWindowLength,
-              isValidSleepValue(desired) else { return false }
-        guard after[eepromWindowSleepIndex] == desired else { return false }
-        for index in 0..<eepromWindowLength where index != eepromWindowSleepIndex {
-            guard after[index] == before[index] else { return false }
-        }
-        return true
+        guard isValidSleepValue(desired) else { return false }
+        return validateWindowReadback(
+            before: before,
+            after: after,
+            writes: [KeepAwakeByteWrite(address: eepromSleepAddress, offset: eepromWindowSleepIndex, value: desired)]
+        )
     }
 
     /// Evaluate every read-only guard of the analyzed K10 build. Order is intentional: the
@@ -379,19 +485,18 @@ public extension KeepAwake {
         ))
     }
 
-    /// Verify the state after the module restart: guards valid, live and saved bytes equal
-    /// `desired`, and the EEPROM window changed only in the sleep byte.
+    /// Verify the state after the module restart: guards valid, the live state represents
+    /// `desired`, and the EEPROM window equals `before` with exactly the planned writes applied.
     static func verifyAfterRestart(
         beforeWindow: [UInt8],
+        writes: [KeepAwakeByteWrite],
         input: KeepAwakeGuardInput,
-        desired: UInt8
+        desired: AutoSleepSetting
     ) -> KeepAwakeGuardResult {
-        guard case .valid(let state) = evaluateGuards(input) else {
-            return evaluateGuards(input)
-        }
-        guard state.live == desired else { return .invalid(.postRestartLiveMismatch) }
-        guard state.saved == desired else { return .invalid(.postRestartSavedMismatch) }
-        guard validateWriteReadback(before: beforeWindow, after: input.eepromWindow, desired: desired) else {
+        let evaluated = evaluateGuards(input)
+        guard case .valid(let state) = evaluated else { return evaluated }
+        guard state.setting == desired else { return .invalid(.postRestartSettingMismatch) }
+        guard validateWindowReadback(before: beforeWindow, after: input.eepromWindow, writes: writes) else {
             return .invalid(.postRestartNeighborMismatch)
         }
         return .valid(state)

@@ -151,6 +151,13 @@ guard values, payloads and the approval-gated write sequence live in
   `0x2066a4`, sleep handler `0x206ebe`, boot read `0x206b34` (32 bytes each).
 - K2 comparison: K2 firmware 1.08 uses live `0x20a359`, saved EEPROM `0x7ebf`, storage
   size `0x1ff`; the dispatcher/vtable are shared, the rest is firmware-specific.
+- **EEPROM map** (`0x7e00..0x7eff`, read/written through helpers `0x174b4`/`0x174fa`):
+  offset `0x00` selector; `0x01`–`0x26`, `0x27`–`0x4c`, `0x4d`–`0x72` three opaque 38-byte
+  records (tag `80 c2 20 00`, 34-byte payload, cleared by factory reset `0x208226`); offset
+  `0x74` sleep enable (`0x55` on / `0xaa` Keep Awake); offset `0x76` sleep timer mode
+  (`0` 10 min, `1` 20 min, `2` 30 min; boot maps it to 600/1200/1800 s). Timer key handler
+  `0x206f20` skips timer writes while Keep Awake (`0xaa`) is active. No other user settings
+  live in this EEPROM.
 - Verified live (user-approved, 2026-12-24): writing `0xaa` to `0x7e74` via feature
   `0x74` + restart `0x75` booted the module with `live=0xaa saved=0xaa` (Keep Awake ON);
   writing `0x55` restored `live=0x55 saved=0x55` (auto-sleep ON, 10 min). See

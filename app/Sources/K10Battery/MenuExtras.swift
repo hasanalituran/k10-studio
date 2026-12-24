@@ -1,19 +1,21 @@
 import Foundation
 import K10BatteryCore
 
-/// Keep Awake menu/settings display state. `isOn == nil` means the setting has not been read yet.
-struct KeepAwakeViewState: Equatable {
-    var isOn: Bool?
-    var timerMinutes: Int?
+/// Keyboard auto-sleep setting display state. `setting == nil` means it has not been read yet.
+struct AutoSleepViewState: Equatable {
+    var setting: AutoSleepSetting?
     var isBusy: Bool = false
-    var canToggle: Bool = false
+    var canChange: Bool = false
 
     var statusLine: String {
-        if isBusy { return "Keep Awake — updating…" }
-        guard let isOn else { return "Auto-sleep: not checked yet" }
-        if isOn { return "Keep Awake on — battery drains faster" }
-        let minutes = timerMinutes ?? 10
-        return "Auto-sleep: on — after \(minutes) min"
+        if isBusy { return "Auto-sleep — updating…" }
+        guard let setting else { return "Auto-sleep: not checked yet" }
+        switch setting {
+        case .never:
+            return "Keep Awake on — battery drains faster"
+        case .tenMinutes, .twentyMinutes, .thirtyMinutes:
+            return "Auto-sleep: on — after \(setting.minutes ?? 10) min"
+        }
     }
 }
 

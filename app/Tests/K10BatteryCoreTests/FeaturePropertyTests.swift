@@ -107,6 +107,52 @@ final class FeaturePropertyTests: XCTestCase {
         }
     }
 
+    func testAutoSleepPlanWritesAndVerifyRoundTrip() throws {
+        let gen = Gen.tuple(Gen.int(in: 0...3), Gen.int(in: 0...2), Gen.bool(), Gen.bool())
+        try checkProperty(gen, testId: "keepAwake.autoSleep.planRoundTrip", maxRuns: 300) { cx, value in
+            let (settingIndex, timerMode, startKeepAwake, savedUnset) = value
+            let setting = AutoSleepSetting.allCases[settingIndex]
+            var before = KeepAwakeGolden.input()
+            before.eepromWindow[6] = UInt8(timerMode)
+            if startKeepAwake {
+                before.liveSleep = [0xAA]
+                before.eepromWindow[4] = 0xAA
+            } else {
+                before.liveSleep = [0x55]
+                before.eepromWindow[4] = savedUnset ? 0x00 : 0x55
+            }
+            guard case .valid(let startState) = KeepAwake.evaluateGuards(before) else {
+                try cx.assert(false, "constructed starting state must be valid")
+                return
+            }
+            let writes = KeepAwake.plannedWrites(from: startState, to: setting)
+            try cx.assert(writes.count <= 2, "at most two single-byte writes are planned")
+            for write in writes {
+                try cx.assert(write.offset == KeepAwake.eepromWindowSleepIndex || write.offset == KeepAwake.eepromWindowTimerIndex, "only sleep or timer byte is written")
+            }
+
+            var after = before
+            for write in writes { after.eepromWindow[write.offset] = write.value }
+            after.liveSleep = [setting.sleepByte]
+            if let mode = setting.timerMode { after.eepromWindow[KeepAwake.eepromWindowTimerIndex] = mode }
+            let result = KeepAwake.verifyAfterRestart(
+                beforeWindow: before.eepromWindow,
+                writes: writes,
+                input: after,
+                desired: setting
+            )
+            guard case .valid(let endState) = result else {
+                try cx.assert(false, "applying the planned writes must verify as valid")
+                return
+            }
+            try cx.assert(endState.setting == setting, "post-restart setting equals the requested setting")
+            try cx.assert(
+                KeepAwake.plannedWrites(from: endState, to: setting).isEmpty,
+                "planned writes are idempotent once applied"
+            )
+        }
+    }
+
     // MARK: Alert policy
 
     func testAlertPolicyOncePerDischargeInvariants() throws {

@@ -2,7 +2,8 @@ import Foundation
 import K10BatteryCore
 
 /// Headless entry points for exercising `KeepAwakeController` from the command line:
-/// `--keep-awake-state` (read-only), `--keep-awake-on`, `--keep-awake-off`.
+/// `--keep-awake-state` (read-only), `--keep-awake-on` (never sleep),
+/// `--keep-awake-off` (10 minutes), `--auto-sleep-10|20|30|never`.
 /// Results are written to `/tmp/k10-keep-awake.log`; the process exits when done.
 enum KeepAwakeCLI {
     private static let logPath = "/tmp/k10-keep-awake.log"
@@ -24,10 +25,17 @@ enum KeepAwakeCLI {
                 }
                 finish()
             }
-        case "--keep-awake-on":
-            set(controller, on: true, finish: finish)
+        case "--keep-awake-on", "--auto-sleep-never":
+            apply(controller, setting: .never, finish: finish)
+        case "--auto-sleep-10":
+            apply(controller, setting: .tenMinutes, finish: finish)
+        case "--auto-sleep-20":
+            apply(controller, setting: .twentyMinutes, finish: finish)
+        case "--auto-sleep-30":
+            apply(controller, setting: .thirtyMinutes, finish: finish)
         case "--keep-awake-off":
-            set(controller, on: false, finish: finish)
+            // Restore auto-sleep at the shortest timer (10 minutes); keeps Keep Awake semantics simple.
+            apply(controller, setting: .tenMinutes, finish: finish)
         default:
             log("unknown mode")
             finish()
@@ -35,16 +43,15 @@ enum KeepAwakeCLI {
         CFRunLoopRun()
     }
 
-    private static func set(_ controller: KeepAwakeController, on: Bool, finish: @escaping () -> Void) {
+    private static func apply(_ controller: KeepAwakeController, setting: AutoSleepSetting, finish: @escaping () -> Void) {
         let started = Date()
-        controller.setKeepAwake(on) { result in
+        controller.apply(setting) { result in
             let elapsed = Date().timeIntervalSince(started)
-            let name = on ? "on" : "off"
             switch result {
             case .success(let operation):
                 log(String(
                     format: "set %@: ok changed=%@ elapsed=%.1fs %@",
-                    name,
+                    setting.rawValue,
                     operation.changed ? "true" : "false",
                     elapsed,
                     describe("", operation.state)
@@ -52,7 +59,7 @@ enum KeepAwakeCLI {
             case .failure(let failure):
                 log(String(
                     format: "set %@: FAILED %@ — %@ elapsed=%.1fs",
-                    name,
+                    setting.rawValue,
                     String(describing: failure),
                     failure.message,
                     elapsed
@@ -64,8 +71,9 @@ enum KeepAwakeCLI {
 
     private static func describe(_ prefix: String, _ state: KeepAwakeReadState) -> String {
         String(
-            format: "%@ live=0x%02x saved=0x%02x timerMode=%u keepAwake=%@ autoSleep=%@ appObj=0x%08x maint=0x%08x",
+            format: "%@ setting=%@ live=0x%02x saved=0x%02x timerMode=%u keepAwake=%@ autoSleep=%@ appObj=0x%08x maint=0x%08x",
             prefix,
+            state.setting.rawValue,
             state.live,
             state.saved,
             state.timerMode,
