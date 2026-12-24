@@ -20,10 +20,18 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
 - Refresh triggers (never during active use — the ~5.6 s module reboot fuse after
   the ack cannot be cancelled, so a mistimed refresh would drop keys):
   - **Refresh Now** in the menu (always available while connected; user-initiated).
-  - **While you are away:** once the screen is locked, the display is asleep, or
-    your session is off-console for 20 s (and the keyboard is awake), one refresh
-    runs so a fresh value is waiting when you return. Unlocking earlier cancels it.
+  - **Idle refresh:** once you have been completely idle (no keyboard or mouse input
+    system-wide) for 5 minutes, the session is unlocked, and the keyboard is awake
+    (last activity/attach within 8 min), one refresh runs. Any input resets the idle
+    timer, so typing always defers it.
   - No timer-based refresh while you are using the Mac, and none on connect/launch.
+- **Why not while locked:** macOS denies HID output reports to the keyboard while the
+  screen is locked (`kIOReturnNotPermitted`), so lock-time refresh is suppressed and
+  such an error is deferred without marking a failure.
+- **Refresh latency:** ~10.6 s when the keyboard is awake (0.2 s ack, 5.6 s fuse,
+  0.4 s reconnect, 4.6 s first read after module boot). If the keyboard has auto-slept
+  (manual: 10 min idle), the module waits for a key press before reattaching, so
+  automatic refresh is gated on the keyboard being awake.
 - **Connect/disconnect hooks:** when the keyboard connects (e.g. turned on) the app
   performs a plain `GetReport(3)` read — no refresh command, no blip. The keyboard
   measures its battery at power-on, so that value is fresh. On disconnect the menu

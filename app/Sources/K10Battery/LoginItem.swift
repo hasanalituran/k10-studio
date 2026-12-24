@@ -3,7 +3,7 @@ import ServiceManagement
 import os
 
 enum LoginItem {
-    private static let log = Logger(subsystem: "dev.hasanalituran.k10battery", category: "login-item")
+    private static let log = Logger(subsystem: AppConfig.logSubsystem, category: "login-item")
 
     static var isEnabled: Bool {
         SMAppService.mainApp.status == .enabled

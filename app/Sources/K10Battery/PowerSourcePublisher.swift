@@ -1,19 +1,33 @@
 import Foundation
-import K10BatteryCore
 import IOKit
+import K10BatteryCore
 import os
 
+#if !APP_STORE_BUILD
 @_silgen_name("IOPSCreatePowerSource")
 private func IOPSCreatePowerSource(_ out: UnsafeMutablePointer<OpaquePointer?>, _ type: CFString) -> IOReturn
 @_silgen_name("IOPSSetPowerSourceDetails")
 private func IOPSSetPowerSourceDetails(_ ps: OpaquePointer, _ details: CFDictionary) -> IOReturn
 @_silgen_name("IOPSReleasePowerSource")
 private func IOPSReleasePowerSource(_ ps: OpaquePointer) -> IOReturn
+#endif
 
 /// Publishes the keyboard as an accessory power source so macOS lists it in
 /// Control Center → Batteries, the system Batteries widget and `pmset -g accps`.
+///
+/// `IOPSCreatePowerSource` and friends are IOKit SPI (not public API). The default
+/// developer build uses them; the `APP_STORE_BUILD` build compiles them out and this
+/// type becomes a no-op so the menu bar app can still ship without private API use.
 final class PowerSourcePublisher {
-    private let log = Logger(subsystem: "dev.hasanalituran.k10battery", category: "power-source")
+    private let log = Logger(subsystem: AppConfig.logSubsystem, category: "power-source")
+
+#if APP_STORE_BUILD
+    func publish(percent: Int, serial: String) {
+        log.debug("power source publishing disabled in App Store build")
+    }
+
+    func withdraw() {}
+#else
     private var handle: OpaquePointer?
     private var serial: String?
 
@@ -51,4 +65,5 @@ final class PowerSourcePublisher {
     deinit {
         if let handle { _ = IOPSReleasePowerSource(handle) }
     }
+#endif
 }

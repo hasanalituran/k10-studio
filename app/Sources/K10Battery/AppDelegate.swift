@@ -1,29 +1,34 @@
 import AppKit
-import CoreGraphics
 import K10BatteryCore
-import IOKit.hid
 import os
 
 final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelegate {
-    private let log = Logger(subsystem: "dev.hasanalituran.k10battery", category: "app")
+    private struct RenderState: Equatable {
+        let presentation: MenuPresentation
+        let canRefresh: Bool
+        let permissionGranted: Bool
+        let loginEnabled: Bool
+        let tooltip: String
+    }
+
+    private let log = Logger(subsystem: AppConfig.logSubsystem, category: "app")
     private var state: RefreshStateMachine
     private let reader = HIDBatteryReader()
     private let publisher = PowerSourcePublisher()
+    private let inputMonitoring = InputMonitoringController()
+    private var idleGate = IdleRefreshGate(idleThreshold: AppConfig.idleRefreshDelay)
     private var menuController: StatusMenuController!
     private var tickTimer: Timer?
-    private var permissionTimer: Timer?
-    private var permissionGranted = false
     private var startedReader = false
-    private var openedSettingsForPermission = false
-    private static let awaySettleDelay: TimeInterval = 20
-    private var awaySince: Date?
-    private var awayRefreshAttempted = false
+    private var loginEnabled = LoginItem.isEnabled
+    private var lastRendered: RenderState?
 
     override init() {
         state = RefreshStateMachine(now: Date())
         super.init()
-        if let percent = UserDefaults.standard.object(forKey: "lastPercent") as? Int,
-           let updated = UserDefaults.standard.object(forKey: "lastUpdated") as? Date {
+        let defaults = UserDefaults.standard
+        if let percent = defaults.object(forKey: AppConfig.DefaultsKey.lastPercent) as? Int,
+           let updated = defaults.object(forKey: AppConfig.DefaultsKey.lastUpdated) as? Date {
             state.seedLastKnown(percent: percent, at: updated)
         }
     }
@@ -32,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         menuController = StatusMenuController(
             onRefresh: { [weak self] in self?.refreshNow() },
             onToggleLogin: { [weak self] in self?.toggleLogin() },
-            onOpenInputMonitoring: { [weak self] in self?.openInputMonitoringSettings() },
+            onOpenInputMonitoring: { [weak self] in self?.inputMonitoring.openSettings() },
             onQuit: { [weak self] in self?.quit() }
         )
         reader.delegate = self
@@ -41,40 +46,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         RunLoop.main.add(timer, forMode: .common)
         tickTimer = timer
 
-        startPermissionFlow()
+        inputMonitoring.start { [weak self] in
+            self?.startReaderIfNeeded()
+            self?.render()
+        }
         render()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         publisher.withdraw()
-    }
-
-    // MARK: - Input Monitoring
-
-    private func startPermissionFlow() {
-        if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted {
-            permissionGranted = true
-            startReaderIfNeeded()
-            return
-        }
-        permissionGranted = false
-        if !openedSettingsForPermission {
-            openedSettingsForPermission = true
-            _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-            openInputMonitoringSettings()
-        }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted {
-                self.permissionTimer?.invalidate()
-                self.permissionTimer = nil
-                self.permissionGranted = true
-                self.startReaderIfNeeded()
-                self.render()
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        permissionTimer = timer
     }
 
     private func startReaderIfNeeded() {
@@ -83,46 +63,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         reader.start()
     }
 
-    private func openInputMonitoringSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
     // MARK: - State machine glue
 
     private func tick() {
         let now = Date()
-        if isAwayFromMac() {
-            if awaySince == nil {
-                awaySince = now
-                awayRefreshAttempted = false
-            }
-            // Refresh only after the user has been away for a while, so an accidental
-            // lock/unlock cannot put the module reboot in the middle of typing.
-            if !awayRefreshAttempted, let awaySince,
-               now.timeIntervalSince(awaySince) >= Self.awaySettleDelay,
-               state.connected, state.isKeyboardAwake(at: now),
-               case .idle = state.phase {
-                awayRefreshAttempted = true
-                apply(state.requestRefresh(.away, at: now))
+        let away = AwayDetector.isAwayFromMac()
+        if idleGate.update(systemIdle: SystemIdle.secondsSinceLastHIDEvent(), away: away) {
+            // Refresh only after the user has been completely idle (no keyboard or mouse
+            // input) long enough, while the session is unlocked and the keyboard is awake
+            // (a sleeping keyboard would not auto-reattach after the module reboot).
+            if state.connected, state.isKeyboardAwake(at: now), case .idle = state.phase {
+                idleGate.markAttempted()
+                apply(state.requestRefresh(.idle, at: now))
                 return
             }
-        } else {
-            awaySince = nil
-            awayRefreshAttempted = false
         }
         apply(state.tick(at: now))
-    }
-
-    /// Screen locked, display asleep, or the user session is no longer on the console.
-    private func isAwayFromMac() -> Bool {
-        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return true }
-        if let session = CGSessionCopyCurrentDictionary() as? [String: Any] {
-            if let locked = session["CGSSessionScreenIsLocked"] as? Bool, locked { return true }
-            if let onConsole = session["kCGSSessionOnConsoleKey"] as? Bool, !onConsole { return true }
-        }
-        return false
     }
 
     private func refreshNow() {
@@ -131,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     private func toggleLogin() {
         LoginItem.toggle()
+        loginEnabled = LoginItem.isEnabled
         render()
     }
 
@@ -160,32 +117,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     private func persistLastKnown() {
         guard let percent = state.percent, let updatedAt = state.updatedAt else { return }
-        UserDefaults.standard.set(percent, forKey: "lastPercent")
-        UserDefaults.standard.set(updatedAt, forKey: "lastUpdated")
+        let defaults = UserDefaults.standard
+        defaults.set(percent, forKey: AppConfig.DefaultsKey.lastPercent)
+        defaults.set(updatedAt, forKey: AppConfig.DefaultsKey.lastUpdated)
     }
 
     private func render() {
         let now = Date()
-        let snapshot = state.snapshot(now: now, permissionGranted: permissionGranted)
+        let snapshot = state.snapshot(now: now, permissionGranted: inputMonitoring.isGranted)
         let presentation = BatteryPresentation.menu(snapshot, now: now)
         let tooltipParts = ["Keychron K10 — \(presentation.title)", presentation.detailLine, presentation.note]
-        let tooltip = tooltipParts.compactMap { $0 }.joined(separator: " · ")
+        let next = RenderState(
+            presentation: presentation,
+            canRefresh: snapshot.connected && !snapshot.isRefreshing,
+            permissionGranted: inputMonitoring.isGranted,
+            loginEnabled: loginEnabled,
+            tooltip: tooltipParts.compactMap { $0 }.joined(separator: " · ")
+        )
+        guard next != lastRendered else { return }
+        lastRendered = next
         menuController.update(
             presentation,
-            canRefresh: snapshot.connected && !snapshot.isRefreshing,
-            permissionGranted: permissionGranted,
-            loginEnabled: LoginItem.isEnabled,
-            tooltip: tooltip
+            canRefresh: next.canRefresh,
+            permissionGranted: next.permissionGranted,
+            loginEnabled: next.loginEnabled,
+            tooltip: next.tooltip
         )
     }
 
     // MARK: - HIDBatteryReaderDelegate
 
     func hidReaderDeviceAttached(serial: String) {
+        log.info("device attached")
         apply(state.deviceAttached(at: Date()))
     }
 
     func hidReaderDeviceDetached() {
+        log.info("device detached")
         apply(state.deviceDetached(at: Date()))
     }
 
@@ -197,8 +165,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         apply(state.refreshAckReceived(at: Date()))
     }
 
-    func hidReaderRefreshCommandFailed() {
-        apply(state.refreshCommandFailed(at: Date()))
+    func hidReaderRefreshCommandFailed(_ error: RefreshCommandError) {
+        let now = Date()
+        switch error {
+        case .notPermitted:
+            if AwayDetector.isAwayFromMac() {
+                // macOS denies HID writes while the screen is locked; defer without failure.
+                log.info("refresh deferred: HID writes not permitted while away")
+                apply(state.refreshDeferred(at: now))
+            } else {
+                log.error("refresh failed: HID writes not permitted")
+                apply(state.refreshCommandFailed(at: now))
+            }
+        case .deviceGone:
+            log.info("refresh deferred: device gone")
+            apply(state.refreshDeferred(at: now))
+        case .other(let code):
+            log.error("refresh failed: 0x\(String(UInt32(bitPattern: code), radix: 16), privacy: .public)")
+            apply(state.refreshCommandFailed(at: now))
+        }
     }
 
     func hidReaderBatteryReadSucceeded(percent: Int) {

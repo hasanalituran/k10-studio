@@ -1,7 +1,7 @@
 # K10 Battery — native macOS battery display for the Keychron K10 (K10-J1)
 
 Date: 2026-12-24
-Status: Draft rev 2 — awaiting user approval
+Status: Approved; amended by rev 4 (2026-12-24): lock-time refresh removed because macOS denies HID writes while locked; automatic refresh is now idle-based (system-wide HID idle ≥ 5 min, unlocked, keyboard awake) with `refreshDeferred` for environmental errors. See docs/architecture.md and docs/states.md.
 
 ## Intent
 

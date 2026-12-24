@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Swift version
+        run: swift --version
+      - name: Test
+        run: swift test --package-path app
+      - name: Build
+        run: ./app/build.sh --app-store
+        env:
+          SIGN_IDENTITY: "-"
+      - name: Package
+        run: ./app/build.sh && ./scripts/package.sh
+        env:
+          SIGN_IDENTITY: "-"

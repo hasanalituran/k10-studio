@@ -89,6 +89,23 @@ final class RefreshStateMachineTests: XCTestCase {
         XCTAssertTrue(m.verified)
     }
 
+    func testAckWithoutDetachTimesOutToFailureInsteadOfStuckPendingReconnect() {
+        // Found by TearPBT: ack received, then no detach arrives within the 20 s window.
+        var m = verifiedSession(at: t0)
+        _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(10))
+        _ = m.refreshAckReceived(at: t0.addingTimeInterval(10.1))
+        XCTAssertEqual(m.phase, .awaitingReconnect(deadline: t0.addingTimeInterval(30.1)))
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(30.1)), [])
+        XCTAssertEqual(m.phase, .idle)
+        XCTAssertTrue(m.connected)
+        XCTAssertTrue(m.failure)
+        XCTAssertEqual(m.lastFailureAt, t0.addingTimeInterval(30.1))
+        XCTAssertTrue(m.verified)
+        XCTAssertEqual(m.percent, 80)
+        // Not stuck: manual refresh is available again.
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(31)), [.sendRefreshCommand])
+    }
+
     func testReadRetriesThenFailure() {
         var m = verifiedSession(at: t0)
         _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(10))
@@ -164,30 +181,30 @@ final class RefreshStateMachineTests: XCTestCase {
         _ = m.refreshCommandFailed(at: t0.addingTimeInterval(10.5))
         XCTAssertTrue(m.failure)
 
-        // 119.5 s after the failure: backoff blocks the away trigger.
-        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(130)), [])
+        // 119.5 s after the failure: backoff blocks the idle trigger.
+        XCTAssertEqual(m.requestRefresh(.idle, at: t0.addingTimeInterval(130)), [])
         // Manual is never blocked by backoff and clears the failure.
         XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(131)), [.sendRefreshCommand])
         XCTAssertFalse(m.failure)
 
         _ = m.refreshCommandFailed(at: t0.addingTimeInterval(131.5))
-        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(250)), [])
-        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(252)), [.sendRefreshCommand])
+        XCTAssertEqual(m.requestRefresh(.idle, at: t0.addingTimeInterval(250)), [])
+        XCTAssertEqual(m.requestRefresh(.idle, at: t0.addingTimeInterval(252)), [.sendRefreshCommand])
     }
 
     func testRefreshRequiresConnectionAndNoRefreshInFlight() {
         var m = RefreshStateMachine(now: t0)
         XCTAssertEqual(m.requestRefresh(.manual, at: t0), [])
-        XCTAssertEqual(m.requestRefresh(.away, at: t0), [])
+        XCTAssertEqual(m.requestRefresh(.idle, at: t0), [])
 
         _ = m.deviceAttached(at: t0)   // plain attach read pending
         XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.1)), [])
-        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(0.1)), [])
+        XCTAssertEqual(m.requestRefresh(.idle, at: t0.addingTimeInterval(0.1)), [])
 
         _ = m.batteryReadSucceeded(80, at: t0.addingTimeInterval(0.2))
         XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.3)), [.sendRefreshCommand])
         XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.4)), [])
-        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(0.4)), [])
+        XCTAssertEqual(m.requestRefresh(.idle, at: t0.addingTimeInterval(0.4)), [])
     }
 
     func testTicksNeverStartARefreshOnTheirOwn() {

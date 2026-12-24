@@ -16,8 +16,8 @@ public struct RefreshConfig: Equatable {
 public enum RefreshTrigger {
     /// User clicked Refresh Now. Never gated by backoff.
     case manual
-    /// The user is provably away (screen locked, display asleep, session inactive).
-    case away
+    /// The user has been completely idle (no keyboard or mouse input) long enough.
+    case idle
 }
 
 public enum RefreshEffect: Equatable {
@@ -110,7 +110,7 @@ public struct RefreshStateMachine {
     @discardableResult
     public mutating func requestRefresh(_ trigger: RefreshTrigger, at now: Date) -> [RefreshEffect] {
         guard connected, case .idle = phase else { return [] }
-        if trigger == .away,
+        if trigger == .idle,
            let lastFailureAt,
            now < lastFailureAt.addingTimeInterval(config.failureBackoff) {
             return []
@@ -119,6 +119,23 @@ public struct RefreshStateMachine {
         refreshPending = true
         phase = .awaitingAck(deadline: now.addingTimeInterval(config.ackTimeout))
         return [.sendRefreshCommand]
+    }
+
+    /// A refresh could not be sent for an environmental reason (for example HID writes are
+    /// not permitted while the screen is locked, or the device vanished mid-call). Return to
+    /// idle without marking a failure or starting the backoff.
+    public mutating func refreshDeferred(at now: Date) -> [RefreshEffect] {
+        switch phase {
+        case .awaitingAck, .awaitingReconnect, .awaitingRead:
+            phase = .idle
+            refreshPending = false
+            readOutstanding = false
+            readDeadline = nil
+            failure = false
+        case .idle, .pendingReconnect:
+            break
+        }
+        return []
     }
 
     public mutating func refreshCommandFailed(at now: Date) -> [RefreshEffect] {
@@ -178,7 +195,15 @@ public struct RefreshStateMachine {
         case .awaitingAck(let deadline):
             if now >= deadline { failRefresh(at: now) }
         case .awaitingReconnect(let deadline):
-            if now >= deadline { phase = .pendingReconnect }
+            if now >= deadline {
+                // While still connected, no detach ever arrived: the module did not reboot.
+                // Treat it as a failed refresh instead of waiting forever for a reconnect.
+                if connected {
+                    failRefresh(at: now)
+                } else {
+                    phase = .pendingReconnect
+                }
+            }
         case .awaitingRead(let nextAttemptAt, _):
             if readOutstanding {
                 if let readDeadline, now >= readDeadline {

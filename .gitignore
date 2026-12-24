@@ -3,6 +3,9 @@
 app/.build/
 .swiftpm/
 app/.swiftpm/
-probe/
-research/
 app/build/
+dist/
+.tear-failures/
+.vscode/
+.superpowers/
+*.xcuserstate

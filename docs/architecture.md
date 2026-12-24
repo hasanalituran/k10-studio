@@ -1,0 +1,120 @@
+# Architecture
+
+## Overview
+
+```
+┌──────────────────────────── K10 Battery.app ────────────────────────────┐
+│  AppDelegate (main thread)                                              │
+│    ├─ RefreshStateMachine (K10BatteryCore, pure)                       │
+│    ├─ IdleRefreshGate (K10BatteryCore) ← SystemIdle (IOHIDSystem)      │
+│    │                                   ← AwayDetector (CoreGraphics)    │
+│    ├─ InputMonitoringController (IOHIDCheckAccess / settings pane)     │
+│    ├─ HIDBatteryReader (IOHIDManager + serial ioQueue)                 │
+│    ├─ PowerSourcePublisher (IOPS SPI; compiled out in APP_STORE_BUILD) │
+│    └─ StatusMenuController (NSStatusItem + NSMenu)                     │
+└─────────────────────────────────────────────────────────────────────────┘
+        │ IOHIDDeviceGetReport(input, 3)        │ IOHIDDeviceSetReport(output, B2 30)
+        ▼                                       ▼
+  Keychron K10 (CYW20730A2)  ── ack B1 30 01 ──► module reboots (~5.6 s later)
+        │ attach / detach / input reports
+        ▼
+  macOS: Control Center → Batteries / Batteries widget / pmset -g accps
+```
+
+## Modules
+
+### `K10BatteryCore` (pure, unit + property tested)
+
+| File | Responsibility |
+|---|---|
+| `BatteryReportParser.swift` | Parse `GetReport(3)` bytes and input report 3; match the `B1 30 01` refresh ack. Rejects values outside 0–100. |
+| `RefreshStateMachine.swift` | All refresh/connection/freshness policy as a deterministic state machine returning `RefreshEffect`s. No I/O, no clock — every method takes `now: Date`. |
+| `IdleRefreshGate.swift` | Arms one idle refresh per idle period once system-wide HID idle reaches the threshold while the session is not away/locked. |
+| `BatteryPresentation.swift` | `BatterySnapshot` → `MenuPresentation` (title, icon, tint, dimming, status/detail/note lines, relative time). |
+| `PowerSourceDetails.swift` | Accessory power-source dictionary (clamping, CFBooleans, stable identifier). |
+
+### `K10Battery` (AppKit/IOKit shell)
+
+| File | Responsibility |
+|---|---|
+| `main.swift` | `NSApplication` accessory (no Dock icon) entry point. |
+| `AppDelegate.swift` | Owns the state machine, applies effects, persists last-known value, caches render state, drives the 1 s tick. |
+| `HIDBatteryReader.swift` | `IOHIDManager` matching VID `0x05AC` / PID `0x024F` / Bluetooth / product `Keychron K10`; input-report callbacks; background serial queue for `SetReport` and `GetReport`. |
+| `InputMonitoringController.swift` | Input Monitoring permission flow (request, open settings, poll until granted). |
+| `AwayDetector.swift` | Screen lock / display sleep / off-console detection (`CGSessionCopyCurrentDictionary`, `CGDisplayIsAsleep`); suppresses automatic refresh while away. |
+| `SystemIdle.swift` | System-wide HID idle seconds from `IOHIDSystem` `HIDIdleTime` (keyboard + mouse + trackpad). |
+| `PowerSourcePublisher.swift` | `IOPSCreatePowerSource` / `IOPSSetPowerSourceDetails` / `IOPSReleasePowerSource` (IOKit SPI). No-op under `-DAPP_STORE_BUILD`. |
+| `StatusMenuController.swift` | `NSStatusItem` + menu built on open; Refresh Now, Launch at Login, Grant Input Monitoring…, Quit. |
+| `LoginItem.swift` | `SMAppService.mainApp` toggle. |
+| `AppConfig.swift` | Bundle id, log subsystem, settings URL, idle refresh delay, UserDefaults keys. |
+
+## Threading
+
+- Main thread: `IOHIDManager` callbacks (scheduled on the main run loop), state machine,
+  UI, timers.
+- `HIDBatteryReader.ioQueue` (serial, utility): `IOHIDDeviceSetReport` and
+  `IOHIDDeviceGetReport`; results hop back to the main thread. The first `GetReport`
+  after a module reboot can block ~4–5 s, so it must never run on main.
+- No locks or shared mutable state across threads beyond the reader's captured device
+  reference.
+
+## Freshness model
+
+- A value is **current** only after a successful read in the current connection:
+  - **Connect read:** every attach triggers `GetReport(3)` with **no** `B2 30` command.
+    The keyboard measures its battery at power-on, so a connect after power-on is fresh;
+    an attach completing a pending refresh reads the post-refresh value.
+  - **Refresh read:** after `B2 30` → ack → detach → attach, `GetReport(3)` is retried up
+    to 5 times (1 s apart, 15 s timeout each).
+- Persisted last-known values (UserDefaults `lastPercent` / `lastUpdated`) are shown
+  dimmed only until the connect read succeeds and are never published as current.
+- `verified` is true only while connected with a successful read in this connection;
+  detach clears it.
+
+## Refresh triggers
+
+| Trigger | When | Sends `B2 30`? |
+|---|---|---|
+| Connect / launch | Device attach (keyboard on, cable mode back, wake/reconnect) | No — plain `GetReport` only |
+| Manual | User clicks **Refresh Now** (connected, idle phase; never blocked by backoff) | Yes |
+| Idle | System-wide HID idle ≥ 5 min (keyboard + mouse), session unlocked/on-console/display awake, keyboard awake (last K10 activity/attach ≤ 8 min), connected, idle phase, not within 120 s of a failure | Yes, once per idle period |
+
+There is **no timer-based refresh during active use**: the module's ~5.6 s reboot fuse
+after the ack cannot be cancelled, so resuming typing in that window would drop keys.
+Any keyboard or mouse input resets the idle gate, so typing always defers the refresh.
+The keyboard-awake window keeps automatic refresh before the keyboard's auto-sleep
+(manual: 10 min; configurable 10/20/30 min or disabled with Fn+S+O) because a sleeping
+keyboard does not auto-reattach after the module reboot until a key is pressed.
+
+### Why not refresh while locked?
+
+macOS denies `IOHIDDeviceSetReport` to the keyboard while the screen is locked
+(`kIOReturnNotPermitted`, 0xe00002e2), so a lock-time refresh can never succeed. The
+app suppresses automatic refresh whenever `AwayDetector.isAwayFromMac()` is true. If a
+lock races with a refresh command, the error is classified as `.notPermitted` and the
+state machine returns to idle via `refreshDeferred(at:)` without marking a failure or
+starting the backoff. Device-gone errors are deferred the same way (the detach callback
+drives the state); other errors mark a failure with the 120 s backoff.
+
+### Refresh latency
+
+Measured on the live keyboard: command ack ~0.2 s, module detach ~5.6 s after the ack,
+auto-reattach ~0.4 s when the keyboard is awake, first `GetReport` after reattach
+~4.6 s (the module needs that long to answer the first HID request after boot). So the
+fastest possible refresh while awake is ~10.6 s. If the keyboard is asleep the module
+waits for a key press before reattaching (observed 19 s until the next key press), which
+is why automatic refresh is gated on the keyboard being awake.
+
+## Power source lifecycle
+
+- Published after a successful read in the current connection; updated on each read.
+- Kept through detaches of ≤10 s (so the refresh blip does not flicker the widget).
+- Withdrawn after 10 s still detached, on confirmed disconnect, and on quit.
+- `APP_STORE_BUILD` compiles the IOPS SPI out; the app then runs menu-bar-only.
+
+## Permissions & privacy
+
+- Input Monitoring (TCC) is required to open the Bluetooth keyboard's HID device.
+- No Bluetooth/CoreBluetooth permission, no network code, no sandbox in the developer
+  build, no keystroke content read or stored.
+- Only the verified `B2 30` vendor command is ever sent.

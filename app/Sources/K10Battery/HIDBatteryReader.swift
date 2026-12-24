@@ -3,12 +3,20 @@ import K10BatteryCore
 import IOKit.hid
 import os
 
+enum RefreshCommandError: Equatable {
+    /// `kIOReturnNotPermitted`: macOS denies HID writes (for example while the screen is locked).
+    case notPermitted
+    /// The device is gone or not open; the detach callback drives the state instead.
+    case deviceGone
+    case other(IOReturn)
+}
+
 protocol HIDBatteryReaderDelegate: AnyObject {
     func hidReaderDeviceAttached(serial: String)
     func hidReaderDeviceDetached()
     func hidReaderActivity()
     func hidReaderRefreshAck()
-    func hidReaderRefreshCommandFailed()
+    func hidReaderRefreshCommandFailed(_ error: RefreshCommandError)
     func hidReaderBatteryReadSucceeded(percent: Int)
     func hidReaderBatteryReadFailed()
 }
@@ -24,7 +32,7 @@ final class HIDBatteryReader {
     weak var delegate: HIDBatteryReaderDelegate?
     var serialNumber: String? { deviceSerial }
 
-    private let log = Logger(subsystem: "dev.hasanalituran.k10battery", category: "hid")
+    private let log = Logger(subsystem: AppConfig.logSubsystem, category: "hid")
     private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
     private let ioQueue = DispatchQueue(label: "dev.hasanalituran.k10battery.io", qos: .utility)
     private var device: IOHIDDevice?
@@ -69,7 +77,7 @@ final class HIDBatteryReader {
     /// Sends the verified refresh command: 42-byte output report `B2 30 00…`.
     func sendRefreshCommand() {
         guard let device else {
-            DispatchQueue.main.async { [weak self] in self?.delegate?.hidReaderRefreshCommandFailed() }
+            DispatchQueue.main.async { [weak self] in self?.delegate?.hidReaderRefreshCommandFailed(.deviceGone) }
             return
         }
         ioQueue.async { [weak self] in
@@ -82,8 +90,9 @@ final class HIDBatteryReader {
                 if kr == kIOReturnSuccess {
                     self.log.info("refresh command sent")
                 } else {
+                    let error = Self.classify(kr)
                     self.log.error("refresh SetReport failed: 0x\(String(UInt32(bitPattern: kr), radix: 16), privacy: .public)")
-                    self.delegate?.hidReaderRefreshCommandFailed()
+                    self.delegate?.hidReaderRefreshCommandFailed(error)
                 }
             }
         }
@@ -111,6 +120,17 @@ final class HIDBatteryReader {
                     self.delegate?.hidReaderBatteryReadFailed()
                 }
             }
+        }
+    }
+
+    private static func classify(_ code: IOReturn) -> RefreshCommandError {
+        switch code {
+        case kIOReturnNotPermitted:
+            return .notPermitted
+        case kIOReturnNotOpen, kIOReturnNoDevice, kIOReturnNotAttached, kIOReturnNotResponding, kIOReturnOffline:
+            return .deviceGone
+        default:
+            return .other(code)
         }
     }
 
