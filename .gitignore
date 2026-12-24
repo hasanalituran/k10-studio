@@ -5,3 +5,4 @@ app/.build/
 app/.swiftpm/
 probe/
 research/
+app/build/

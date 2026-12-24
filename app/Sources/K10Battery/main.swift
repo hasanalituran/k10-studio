@@ -1,3 +1,7 @@
-// Placeholder scaffold; replaced by the real app in Task 5.
-import Foundation
-print("K10 Battery")
+import AppKit
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
