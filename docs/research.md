@@ -59,6 +59,99 @@ No public ROM symbols/SDK exist for CYW20730, the main MCU firmware is closed, a
 only official Bluetooth flasher is a Windows OTA tool. A bad patch could leave the
 keyboard without wireless. Not worth the risk when `B2 30` gives fresh readings.
 
+## Bluetooth vendor channel (verified 2026-12-24)
+
+- The live Bluetooth HID descriptor (355 bytes) declares only one vendor output report,
+  **0xB2** (41-byte payload), and one vendor input report, **0xB1** (41-byte payload).
+  The descriptor declares no feature reports, so `GetReport(feature, 0)` returns
+  `kIOReturnUnsupported` (`0xe00002c7`). However, vendor feature reports are still served
+  by the firmware even though they are not in the descriptor: feature report IDs
+  **0x71/0x72** (maintenance memory read) and **0x70/0x74/0x75** (enable / EEPROM write /
+  restart) work over Bluetooth (live-verified read-only; see "Keep Awake / maintenance
+  protocol" below). The keyboard also exposes only standard HID reports otherwise
+  (keyboard, consumer, system, Generic Device Controls battery report 3).
+- **`0xB2 40` get-info is a read-only query and returns the same stored battery value as
+  report 3.** Live exchange:
+  - send output report `B2 40 00 …` (42 bytes including report ID);
+  - receive input report `B1 40 00 02 47 00 dc 2c 26 d1 3c d6 00 00 99 01 00 …`
+    where byte 4 (`0x47` = 71%) matches `GetReport(input, 3)` bytes
+    `03 47 dc 2c 26 d1 3c d6` and the cached HID element on the same connection.
+  - The static `B1 40` template lives in the V1.06 application data at candidate RAM
+    `0x208f78`; the handler only substitutes the BD address and the battery report byte.
+    It does not start a battery measurement.
+- **Offline V1.06 handler dispatch (candidate RAM `0x2078fa`, Thumb-2):** the output
+  report handler compares the report ID to `0xB2` and dispatches on payload byte 1 over
+  exactly `0x24, 0x25, 0x26, 0x27, 0x29, 0x30, 0x40`; all other byte values return
+  silently.
+  - `0x30` is the reboot command (`B1 30 01` ack, then module reset).
+  - `0x40` is the get-info query above.
+  - `0x24`/`0x25` copy fixed/info payloads into `B1` replies; `0x26`/`0x27`/`0x29`
+    are write/verify-style handlers around 32-byte blocks (likely OTA data
+    staging/verification). Their exact semantics are not established; **none of the
+    seven handlers calls the battery monitor poll routine or touches lighting.**
+- **Consequence:** on stock Bluetooth firmware the only host-triggerable way to get a fresh
+  battery measurement remains the `B2 30` module reboot. Plain reads (`GetReport 3`),
+  vendor get-info (`B2 40`), Bluetooth reconnects and `Fn+B` return the stored value.
+- **Battery config record (`0xB9`, 24 bytes):** the cross-model records are:
+  - K10: `09 b8 0b 00 00 00 2a 75 15 08 12 07 09 06 00 00 64 03 08 00 01 00 00 00`
+  - K2:  `… 3d 07 0f 06 … 01 01 00 00 00`
+  - K5:  `… ef 06 ff 05 … 00 01 00 00 00`
+  - K6:  `… 12 07 f5 05 af 05 64 03 08 00 01 00 00 00`
+  The tail `64 03 08` matches the official battery-monitor config fields `maxLevel=100`,
+  `reportID=3`, `reportLength=8`; `01` before the padding matches `reportOnConnect`.
+  K10/K5/K6 have `00` at byte 19 where K2 has `01` (unknown candidate flag). This could
+  relate to the missing change reports, but the field name is not documented and changing
+  it would require writing the BT module's EEPROM (firmware modification) — not something
+  this app does.
+
+## Light settings / customisation paths
+
+- **Bluetooth:** not available through the BT module. The only Bluetooth output channel
+  is report `0xB2`, and its firmware handler implements only the OTA/info commands above.
+  The Bluetooth descriptor declares no feature reports and `GetReport(feature, 0)` is
+  rejected (vendor maintenance feature reports `0x70–0x75` are still served by firmware).
+- **USB cable mode:** the separate Sonix SN32F24xB keyboard controller (main MCU) exposes
+  the HFD/stock-firmware vendor feature-report protocol used by OpenRGB's
+  `KeychronKeyboardController`: feature report ID `0`, 64-byte packets, first byte
+  `0x04` header + command byte (`0x02` end, `0x05` get basic info, `0x12`/`0x13` LED
+  effect definition write, `0x18`/`0x19` customization on/off, `0xF0` start effect,
+  `0xAB` random packet start), 5×16-byte effect pages and 9×64-byte per-key color blocks
+  (`0x80 RR GG BB`). An OpenRGB merge request (!1447) adds a K10 keymap/position table for
+  this protocol; the protocol itself is the pre-existing Keychron HFD controller.
+  This path is **not yet tested on this K10** and cannot work over the Bluetooth link.
+  Next step if lighting control is wanted: connect the keyboard by USB cable in cable mode
+  and probe feature report 0 (`GET_BASIC_INFO`, `READ_LED_EFFECT_DEFINITION_AREA`) before
+  building UI. Key remapping/macros may be reachable through the HFD area read/write
+  commands (`0x10`–`0x17`) but are entirely unverified on this model.
+
+## Keep Awake / maintenance protocol (read-only verified 2026-12-24)
+
+The Bluetooth firmware also implements the CYW20730 vendor maintenance protocol used by
+the K2 sleep-control project, with K10-specific addresses and storage layout. Full evidence,
+guard values, payloads and the approval-gated write sequence live in
+`docs/keep-awake-design.md`.
+
+- Version query `B2 25` (42-byte output report) → `b1 25 05 0a c0 02 "20191025"`.
+- Feature `0x71` (8-byte request `[0x71, addr LE32, len, 0, checksum]`) + feature `0x72`
+  get reply `[0x72, addr LE32, len, 0, data…, checksum]` read RAM, and EEPROM when the
+  address top byte is `0xff` (EEPROM base `0x7e00`, size `0xff`).
+- Maintenance object via singleton pointer at `0x2005c0` → `0x20cb1c` (heap address, read
+  at runtime), vtable `0x206794` `{0x2066a5,0x2545,0x2659,0x26a5,0x26c7,0x272b,0x2779}`,
+  feature IDs `70 71 72 73 74 75`, `[20] == 10`, `[21] == 0`, `[30] == 0`.
+- Sleep setting: live byte at app-object `+0x124` (`0x55` auto-sleep ON / `0xaa` OFF =
+  Keep Awake); the app object is reached through the global pointer at `0x200414` (live
+  `0x20c86c`, vtable `0x208d5c`). Saved byte at EEPROM `0x7e74` (offset `0x74`; factory
+  default `0x00`). Sleep timer mode at EEPROM `0x7e76` (`0`→10 min, `1`→20 min, `2`→30 min).
+- Write payload (feature `0x74`): `[0x74, 0x74, 0x7e, 0, 0, 1, 0, desired, checksum]`;
+  restart payload (feature `0x75`): `[0x75, 0, 0, 0, 0, 0, 0, 0x8b]`; enable feature `0x70`
+  payload `[0x70]`.
+- K10-specific guard values: config `0x205e10 = 11 07 02 0e`; storage map at `0x200a02`
+  = `40 00 7e 00 00 ff 00 00 00` (base `0x7e00`, size `0xff` — K2 used `0x1ff`); selector
+  `0x20101c = 0xa0`; callbacks `0x201858` 24 zero bytes; code fingerprints dispatcher
+  `0x2066a4`, sleep handler `0x206ebe`, boot read `0x206b34` (32 bytes each).
+- K2 comparison: K2 firmware 1.08 uses live `0x20a359`, saved EEPROM `0x7ebf`, storage
+  size `0x1ff`; the dispatcher/vtable are shared, the rest is firmware-specific.
+
 ## Sources / prior work
 
 - Keychron K10 key combinations (Fn+B bands): <https://www.keychron.com/blogs/news/k10-key-combinations>

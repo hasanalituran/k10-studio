@@ -225,7 +225,7 @@ public struct RefreshStateMachine {
         return [.withdrawPowerSource]
     }
 
-    public func snapshot(now: Date, permissionGranted: Bool) -> BatterySnapshot {
+    public func snapshot(now: Date, permissionGranted: Bool, isAsleep: Bool = false) -> BatterySnapshot {
         BatterySnapshot(
             permissionGranted: permissionGranted,
             connected: connected,
@@ -233,7 +233,8 @@ public struct RefreshStateMachine {
             updatedAt: updatedAt,
             verified: verified,
             isRefreshing: phase != .idle,
-            failure: failure
+            failure: failure,
+            isAsleep: isAsleep
         )
     }
 

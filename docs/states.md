@@ -106,6 +106,28 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Battery**.
 | Fn+B | — | No host-visible HID report | No hook available |
 | Bluetooth ACL link | Stays connected during auto-sleep (observed 30 min idle) | Not used; IOHID attach/detach is the usable signal | No disconnect event to hook |
 
+## Feature states (added 2026-12-24)
+
+- **Low-battery alerts** (`BatteryAlertPolicy`): armed → fired (low at ≤20%, critical at
+  ≤10%) → re-armed only after recovery to ≥25% / ≥15%. A jump to ≤10% emits only
+  critical and marks low fired. Fired state is persisted.
+- **Disconnect notification** (`DisconnectNotificationPolicy`, opt-in): connected →
+  detached(at) → tick ≥ detachedAt+60 s ⇒ notify once → attached resets. Enabling while
+  already disconnected starts a fresh 60 s grace; detaches shorter than 60 s (refresh blip
+  ≈6 s, Keep Awake restart ≈10 s) never notify.
+- **Asleep indicator** (`AsleepPolicy`): connected && auto-sleep enabled && now −
+  max(lastActivityAt, lastAttachAt) ≥ timeout (10/20/30 min from saved timer mode;
+  fallback 10 min) ⇒ `.asleep(idle)` → menu note "Asleep — press a key to wake".
+  Keep Awake on ⇒ always `.awake`; disconnected ⇒ `.notConnected`.
+- **Idle refresh gate** (`IdleRefreshGate.update(threshold:)`): threshold 120 s when last
+  known percent ≤25%, else 300 s; still one attempt per idle period and reset by input or
+  away.
+- **Keep Awake operation** (`KeepAwakeController`): idle → connecting → versionQuery →
+  guardCheck → (desired already ⇒ done, unchanged) → enabling → writing → readback →
+  restarting → reconnecting (≤23 s) → verifying → done | failed(reason). Readback failure
+  stops before restart; post-restart mismatches only re-poll within the deadline; no
+  automatic write retry.
+
 ## Refresh latency (measured)
 
 `0.2 s` ack → `5.6 s` module fuse → `0.4 s` reconnect (awake keyboard; asleep waits for a

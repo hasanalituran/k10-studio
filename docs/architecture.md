@@ -117,4 +117,54 @@ is why automatic refresh is gated on the keyboard being awake.
 - Input Monitoring (TCC) is required to open the Bluetooth keyboard's HID device.
 - No Bluetooth/CoreBluetooth permission, no network code, no sandbox in the developer
   build, no keystroke content read or stored.
-- Only the verified `B2 30` vendor command is ever sent.
+- Battery refresh sends only the verified `B2 30` vendor command. Keep Awake additionally
+  reads state with `B2 25` + feature `0x71`/`0x72` (read-only) and, only after explicit
+  confirmation in the UI, writes one EEPROM byte with feature `0x70`/`0x74`/`0x75`.
+  Notification permission is requested via UserNotifications only when low-battery or
+  disconnect alerts are enabled.
+- Local storage (UserDefaults): last known percent/time, battery history (≤14 days),
+  alert policy state, display/notification preferences, and cached Keep Awake state.
+
+## Feature modules (added 2026-12-24)
+
+`K10BatteryCore` (pure, tested): `BatteryAlertPolicy` (20%/10% alerts, +5% hysteresis,
+once per discharge), `BatteryHistory` + `BatterySparkline` + `BatteryDrain` (24 h window,
+30 min minimum span, positive drain only), `IdleRefreshGate` adaptive threshold
+(2 min at ≤25%, else 5 min), `DisconnectNotificationPolicy` (opt-in, 60 s delay, once per
+episode), `AsleepPolicy` (connected + idle ≥ auto-sleep timeout), `MenuBarDisplayMode`,
+and `KeepAwake` (K10 fingerprints, guard evaluation, payloads, readback and post-restart
+verification).
+
+`K10Battery` shell: `BatteryNotifier` (UserNotifications: low-battery + disconnect
+notifications, `Refresh Now` action, foreground banners, Focus respected via default
+interruption level), `KeepAwakeController` (separate `IOHIDManager`, main-thread
+non-blocking steps: connect → version query → guard reads → [write path] → reconnect
+verification), `SettingsWindowController`/`SettingsStore`/`SettingsView` (SwiftUI form),
+and `StatusMenuController` (display modes, sparkline menu item, Keep Awake + status line,
+Settings…).
+
+### Keep Awake operation states
+
+`idle → connecting → versionQuery → guardCheck → (already desired ⇒ done) → enabling →
+writing → readback → restarting → reconnecting (≤23 s, 0.3 s polls) → verifying → done`
+or `failed(reason)`. Readback accepts only a single-byte delta at EEPROM `0x7e74`; any
+other change stops before restart. After restart, verification requires the same serial,
+the exact version reply, all fingerprints/guards, live byte == desired, saved byte ==
+desired, and unchanged neighbor bytes. Verification mismatches are retried only by polling
+until the 23 s deadline; the write itself is never retried automatically. The operation is
+serialized with battery refresh (`isBusy` blocks manual/idle refresh and the idle gate is
+paused while the confirmation dialog is open). Idle refresh remains disabled while the
+operation runs.
+
+### Notifications & hooks
+
+- `hidReaderBatteryReadSucceeded` (verified read) → persist last known → record history →
+  `BatteryAlertPolicy.observe` → `BatteryNotifier.postBatteryAlert`.
+- `notifier.onAuthorizationChange(true)` → evaluate the current verified percent so a
+  low reading observed before permission was granted still alerts.
+- `tick` → `DisconnectNotificationPolicy.tick` → `postDisconnect` after 60 s detached;
+  attach removes any delivered disconnect notification.
+- `render` → `AsleepPolicy.state` using cached Keep Awake state (auto-sleep flag + timer
+  mode from the last read-only query) → `BatterySnapshot.isAsleep` → menu note.
+- `KeepAwakeController.readState` runs read-only on attach (0.8 s later) and on opening
+  Settings; the toggle is confirmation-gated and disabled while disconnected/refreshing.

@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Any refresh (including manual Refresh Now) now consumes the current idle period, so a
+  manual refresh while already idle cannot be followed immediately by a second idle
+  refresh.
+
+### Added
+
+- Low-battery notifications: 20% warning and 10% critical alert, once per discharge with
+  +5% hysteresis re-arm, Focus-respecting, with a Refresh Now notification action and a
+  Settings toggle.
+- Adaptive idle refresh: the idle threshold drops from 5 minutes to 2 minutes while the
+  last known battery is 25% or below.
+- Battery history sparkline (last 24 h, 14-day retention) with a drain estimate
+  (`%/h · ~time left`).
+- Menu bar display options: Icon + Percent, Percent Only, Icon Only.
+- Asleep indicator when the keyboard is connected but idle past its auto-sleep timeout.
+- Optional disconnect notification (off by default, 60 s grace so refresh/Keep Awake
+  restarts never notify).
+- Settings window (⌘,) for notifications, disconnect alert, menu bar display and Keep
+  Awake.
+- Keep Awake: read-only detection of the keyboard's own auto-sleep setting (`0x55`/`0xaa`,
+  timer mode) and a confirmation-gated toggle that writes the keyboard's setting via the
+  vendor maintenance protocol (`0x70` enable, `0x74` single-byte EEPROM write `0x7e74`,
+  `0x75` restart) with K10 firmware fingerprints, readback, post-reconnect verification
+  and no automatic retry. Design and evidence: `docs/keep-awake-design.md`.
+- Core modules: `BatteryAlertPolicy`, `BatteryHistory`/`BatterySparkline`/`BatteryDrain`,
+  adaptive `IdleRefreshGate`, `DisconnectNotificationPolicy`, `AsleepPolicy`,
+  `MenuBarDisplayMode`, and `KeepAwake` protocol guards/payloads.
+- Protocol research notes for the Bluetooth vendor report `0xB2` command map, the
+  `B2 40` get-info reply, the maintenance protocol (feature reports `0x70–0x75`) and the
+  USB cable-mode HFD lighting path.
+- Expanded `tools/k10-hid-probe` diagnostic modes (`b2`, `get`, `feature-set`) and README.
+- Tests: 150 XCTest cases including TearPBT properties for Keep Awake checksum/payloads,
+  readback single-byte delta, fingerprint fail-closed, alert hysteresis, disconnect policy
+  and sparkline bounds.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added

@@ -21,9 +21,10 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   the ack cannot be cancelled, so a mistimed refresh would drop keys):
   - **Refresh Now** in the menu (always available while connected; user-initiated).
   - **Idle refresh:** once you have been completely idle (no keyboard or mouse input
-    system-wide) for 5 minutes, the session is unlocked, and the keyboard is awake
-    (last activity/attach within 8 min), one refresh runs. Any input resets the idle
-    timer, so typing always defers it.
+    system-wide) for 5 minutes — or **2 minutes when the last known battery is 25% or
+    below** — the session is unlocked, and the keyboard is awake (last activity/attach
+    within 8 min), one refresh runs. Any input resets the idle timer, so typing always
+    defers it.
   - No timer-based refresh while you are using the Mac, and none on connect/launch.
 - **Why not while locked:** macOS denies HID output reports to the keyboard while the
   screen is locked (`kIOReturnNotPermitted`), so lock-time refresh is suppressed and
@@ -44,9 +45,35 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
 - Nothing is shown as current or published to macOS until a refresh has verified
   it; before that a persisted last-known value is shown dimmed only.
 
+## Menu & Settings
+
+- **Low battery notifications:** 20% warning and 10% critical alert, once per discharge,
+  re-arming only after +5% recovery (25% / 15%). Notifications use the default interruption
+  level so Focus modes are respected, and include a **Refresh Now** action. Toggle in
+  Settings (default on); macOS asks for notification permission the first time.
+- **Disconnect notification:** optional (default off). Fires once when the keyboard has
+  been gone for 60 s, so battery-refresh blips and Keep Awake restarts never notify.
+- **Battery history:** the menu shows a sparkline of the last 24 h of verified readings
+  and a drain estimate (`%/h · ~time left`) once there are at least 30 min of data. Up to
+  14 days are kept locally in UserDefaults.
+- **Menu bar display:** Icon + Percent (default), Percent Only, or Icon Only in Settings.
+- **Asleep indicator:** when the keyboard is connected but has had no input for its
+  auto-sleep timeout, the menu shows "Asleep — press a key to wake".
+- **Keep Awake:** the menu reads the keyboard's own auto-sleep setting (read-only) and
+  shows "Auto-sleep: on — after 10/20/30 min" or "Keep Awake on — battery drains faster".
+  Toggling it asks for confirmation, then writes the keyboard's own setting over the
+  vendor maintenance protocol (feature `0x70` enable, `0x74` one-byte EEPROM write with
+  readback, `0x75` restart) and verifies both the live and saved byte after the module
+  reconnects. Firmware fingerprints are checked before anything else; any mismatch refuses
+  to run. Battery drains faster while Keep Awake is on. See
+  [`docs/keep-awake-design.md`](docs/keep-awake-design.md) for the evidence, guards, payloads
+  and failure handling.
+- **Settings…** (⌘,) opens a window with notifications, disconnect alerts, menu bar
+  display mode, and Keep Awake.
+
 ## Requirements
 
-- macOS 14+, Apple Silicon or Intel.
+- macOS 15+, Apple Silicon or Intel.
 - Keychron K10-J1: VID `0x05AC`, PID `0x024F`, transport `Bluetooth`.
   Not for K10 QMK V2 / Pro / Max / HE.
 - **Input Monitoring** permission (System Settings → Privacy & Security → Input
@@ -64,8 +91,8 @@ open "/Applications/K10 Battery.app"
 
 On first launch macOS opens the Input Monitoring pane; enable **K10 Battery**
 (accept *Quit & Reopen* if prompted). The menu bar item then shows the battery
-icon and percentage (red at ≤20%). Click it for status, updated time, **Refresh
-Now**, **Launch at Login**, and **Quit**.
+icon and percentage (red at ≤20%). Click it for status, updated time, battery history,
+**Refresh Now**, **Keep Awake**, **Settings…**, **Launch at Login**, and **Quit**.
 
 Tests:
 
@@ -86,5 +113,13 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-pa
 - **Gauge accuracy:** the keyboard reports a voltage-derived percentage; expect
   small jitter. While charging its reading runs high. There is no charging flag
   in HID, so none is displayed.
-- No battery history, notifications, or custom WidgetKit widget in v1.
-- Only the `B2 30` vendor command is ever sent; nothing is flashed.
+- No custom WidgetKit widget. Battery history and settings are local only.
+- **No firmware is flashed.** Battery refresh uses only the `B2 30` output report; normal
+  operation sends nothing else. The Keep Awake read path additionally sends `B2 25` and
+  feature `0x71`/`0x72` memory reads; the Keep Awake toggle (after explicit confirmation)
+  uses the vendor maintenance feature reports `0x70`, `0x74` and `0x75`, which write one
+  EEPROM byte (`0x7e74`) and restart the keyboard's Bluetooth module. See
+  [`docs/keep-awake-design.md`](docs/keep-awake-design.md) and `docs/research.md` for the
+  Bluetooth 0xB2 command map, the `B2 40` get-info reply, and why lighting customisation
+  is a USB cable-mode HFD feature (not available over Bluetooth and not implemented in
+  the app).

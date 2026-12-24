@@ -8,6 +8,8 @@ public struct BatterySnapshot: Equatable {
     public var verified: Bool
     public var isRefreshing: Bool
     public var failure: Bool
+    /// True when the keyboard is connected but presumed asleep (no input since its auto-sleep timeout).
+    public var isAsleep: Bool
 
     public init(
         permissionGranted: Bool = false,
@@ -16,7 +18,8 @@ public struct BatterySnapshot: Equatable {
         updatedAt: Date? = nil,
         verified: Bool = false,
         isRefreshing: Bool = false,
-        failure: Bool = false
+        failure: Bool = false,
+        isAsleep: Bool = false
     ) {
         self.permissionGranted = permissionGranted
         self.connected = connected
@@ -25,6 +28,7 @@ public struct BatterySnapshot: Equatable {
         self.verified = verified
         self.isRefreshing = isRefreshing
         self.failure = failure
+        self.isAsleep = isAsleep
     }
 }
 
@@ -117,6 +121,8 @@ public enum BatteryPresentation {
                 note = "Refreshing battery…"
             } else if snapshot.failure {
                 note = "Couldn't refresh — try Refresh Now"
+            } else if snapshot.isAsleep {
+                note = "Asleep — press a key to wake"
             } else {
                 note = nil
             }

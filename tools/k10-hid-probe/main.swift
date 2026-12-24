@@ -1,136 +1,248 @@
+// Diagnostic probe for the legacy Keychron K10 (VID 0x05AC, PID 0x024F, Bluetooth).
+// Read-only unless an output command is explicitly requested on the command line.
 import Foundation
 import IOKit.hid
 
+setbuf(stdout, nil)
+setbuf(stderr, nil)
+
 func hex(_ bytes: [UInt8]) -> String {
     bytes.map { String(format: "%02x", $0) }.joined(separator: " ")
+}
+
+func parseHex(_ text: String) -> [UInt8]? {
+    let cleaned = text.lowercased().replacingOccurrences(of: "0x", with: "")
+        .replacingOccurrences(of: " ", with: "")
+    guard cleaned.count % 2 == 0, !cleaned.isEmpty else { return nil }
+    var out: [UInt8] = []
+    var idx = cleaned.startIndex
+    while idx < cleaned.endIndex {
+        let next = cleaned.index(idx, offsetBy: 2)
+        guard let byte = UInt8(cleaned[idx..<next], radix: 16) else { return nil }
+        out.append(byte)
+        idx = next
+    }
+    return out
 }
 
 func prop(_ device: IOHIDDevice, _ key: String) -> Any? {
     IOHIDDeviceGetProperty(device, key as CFString)
 }
 
-func dumpDescriptor(_ bytes: [UInt8]) {
-    // Minimal HID report descriptor walker (item size/type/tag).
-    var i = 0
-    var indent = 0
-    var currentReport: (type: String, id: UInt32) = ("", 0)
-    func pad() -> String { String(repeating: "  ", count: indent) }
-    while i < bytes.count {
-        let b = bytes[i]
-        if b == 0xFE { // long item
-            guard i + 2 < bytes.count else { break }
-            let size = Int(bytes[i+1])
-            print("\(pad())LONG")
-            i += 3 + size
-            continue
+final class Probe {
+    let manager: IOHIDManager
+    var device: IOHIDDevice?
+    var reportBuffer: UnsafeMutablePointer<UInt8>?
+    let reportBufferSize = 256
+    let lock = NSLock()
+    var seenReports: [(reportID: UInt32, bytes: [UInt8])] = []
+
+    init() {
+        manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
+    }
+
+    deinit {
+        if let reportBuffer { reportBuffer.deallocate() }
+        if let manager = Optional(manager) {
+            IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            IOHIDManagerClose(manager, 0)
         }
-        let sizeCode = Int(b & 0x03)
-        let size = sizeCode == 3 ? 4 : sizeCode
-        let type = (b >> 2) & 0x03
-        let tag = (b >> 4) & 0x0F
-        let data = i + 1 + size <= bytes.count ? Array(bytes[(i+1)..<(i+1+size)]) : []
-        var val: UInt32 = 0
-        for (n, x) in data.enumerated() { val |= UInt32(x) << (8 * UInt32(n)) }
-        if type == 0 { // Main
-            switch tag {
-            case 8: print("\(pad())INPUT flags=0x\(String(val, radix: 16))"); indent = max(0, indent - 1)
-            case 9: print("\(pad())OUTPUT flags=0x\(String(val, radix: 16))"); indent = max(0, indent - 1)
-            case 11: print("\(pad())FEATURE flags=0x\(String(val, radix: 16))"); indent = max(0, indent - 1)
-            case 10: print("\(pad())COLLECTION 0x\(String(val, radix: 16))"); indent += 1
-            case 12: print("\(pad())END_COLLECTION"); indent = max(0, indent - 1)
-            default: print("\(pad())MAIN_\(tag) = \(val)")
-            }
-        } else if type == 1 { // Global
-            switch tag {
-            case 0: print("\(pad())USAGE_PAGE 0x\(String(val, radix: 16))")
-            case 1: print("\(pad())LOGICAL_MIN \(Int32(bitPattern: val))")
-            case 2: print("\(pad())LOGICAL_MAX \(Int32(bitPattern: val))")
-            case 3: print("\(pad())PHYSICAL_MIN \(Int32(bitPattern: val))")
-            case 4: print("\(pad())PHYSICAL_MAX \(Int32(bitPattern: val))")
-            case 7: print("\(pad())REPORT_SIZE \(val)")
-            case 8: print("\(pad())REPORT_ID \(val)"); currentReport.id = val
-            case 9: print("\(pad())REPORT_COUNT \(val)")
-            case 10: print("\(pad())PUSH")
-            case 11: print("\(pad())POP")
-            default: print("\(pad())GLOBAL_\(tag) = \(val)")
-            }
-        } else if type == 2 { // Local
-            switch tag {
-            case 0: print("\(pad())USAGE 0x\(String(val, radix: 16))")
-            case 1: print("\(pad())USAGE_MIN 0x\(String(val, radix: 16))")
-            case 2: print("\(pad())USAGE_MAX 0x\(String(val, radix: 16))")
-            default: print("\(pad())LOCAL_\(tag) = \(val)")
-            }
+    }
+
+    func open(transport: String) -> Bool {
+        IOHIDManagerSetDeviceMatching(manager, [
+            kIOHIDVendorIDKey as String: 0x05AC,
+            kIOHIDProductIDKey as String: 0x024F,
+            kIOHIDTransportKey as String: transport,
+        ] as CFDictionary)
+        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        let kr = IOHIDManagerOpen(manager, 0)
+        print("manager open: 0x\(String(UInt32(bitPattern: kr), radix: 16))")
+        guard kr == kIOReturnSuccess, let set = IOHIDManagerCopyDevices(manager) else { return false }
+        var ptrs = [UnsafeRawPointer?](repeating: nil, count: CFSetGetCount(set))
+        CFSetGetValues(set, &ptrs)
+        for raw in ptrs {
+            guard let raw else { continue }
+            let candidate = Unmanaged<IOHIDDevice>.fromOpaque(raw).takeUnretainedValue()
+            let product = prop(candidate, kIOHIDProductKey) as? String ?? ""
+            guard product == "Keychron K10" else { continue }
+            device = candidate
+            let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: reportBufferSize)
+            buf.initialize(repeating: 0, count: reportBufferSize)
+            reportBuffer = buf
+            let ctx = Unmanaged.passUnretained(self).toOpaque()
+            IOHIDDeviceRegisterInputReportCallback(candidate, buf, reportBufferSize, { ctx, result, _, _, reportID, report, length in
+                guard let ctx else { return }
+                let probe = Unmanaged<Probe>.fromOpaque(ctx).takeUnretainedValue()
+                let bytes = Array(UnsafeBufferPointer(start: report, count: length))
+                probe.lock.lock()
+                probe.seenReports.append((reportID, bytes))
+                probe.lock.unlock()
+            }, ctx)
+            break
         }
-        i += 1 + size
+        return device != nil
+    }
+
+    func run(seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            CFRunLoopRunInMode(.defaultMode, min(0.1, max(0, end.timeIntervalSinceNow)), false)
+        }
+    }
+
+    func takeReports() -> [(reportID: UInt32, bytes: [UInt8])] {
+        lock.lock()
+        defer { lock.unlock() }
+        let copy = seenReports
+        seenReports.removeAll()
+        return copy
+    }
+
+    func summary() {
+        guard let device else { return }
+        print("product=\(prop(device, kIOHIDProductKey) ?? "nil") vendor=\(prop(device, kIOHIDVendorIDKey) ?? "nil") pid=\(prop(device, kIOHIDProductIDKey) ?? "nil") transport=\(prop(device, kIOHIDTransportKey) ?? "nil") serial=\(prop(device, kIOHIDSerialNumberKey) ?? "nil")")
+        if let d = prop(device, kIOHIDReportDescriptorKey) as? Data {
+            print("descriptor=\(hex(Array(d)))")
+            let bytes = Array(d)
+            // Compact report summary: report kind + id -> byte totals from descriptor.
+            var totals: [String: Int] = [:]
+            var i = 0
+            var reportID = 0
+            var size = 0
+            var count = 0
+            while i < bytes.count {
+                let b = bytes[i]
+                if b == 0xFE { i += 3 + Int(bytes[min(i + 1, bytes.count - 1)]); continue }
+                let n = Int(b & 3) == 3 ? 4 : Int(b & 3)
+                let type = (b >> 2) & 3
+                let tag = b >> 4
+                var val = 0
+                if n > 0, i + 1 + n <= bytes.count {
+                    for k in 0..<n { val |= Int(bytes[i + 1 + k]) << (8 * k) }
+                }
+                i += 1 + n
+                if type == 1 {
+                    if tag == 7 { size = val }
+                    else if tag == 8 { reportID = val }
+                    else if tag == 9 { count = val }
+                } else if type == 0, tag == 8 || tag == 9 || tag == 11 {
+                    let name = tag == 8 ? "in" : (tag == 9 ? "out" : "feat")
+                    let bits = size * count
+                    totals["\(name)-0x\(String(format: "%02x", reportID))", default: 0] += (bits + 7) / 8
+                }
+            }
+            print("report-bytes: " + totals.keys.sorted().map { "\($0)=\(totals[$0]!)" }.joined(separator: " "))
+        }
+    }
+
+    func readBattery() {
+        guard let device else { return }
+        var buffer = [UInt8](repeating: 0, count: 64)
+        var length = buffer.count
+        let kr = IOHIDDeviceGetReport(device, kIOHIDReportTypeInput, 3, &buffer, &length)
+        print("GetReport(input,3): kr=0x\(String(UInt32(bitPattern: kr), radix: 16)) len=\(length) bytes=[\(hex(Array(buffer.prefix(max(0, length)))))]")
+        guard kr == kIOReturnSuccess, length >= 2 else { return }
+        print("battery-report3-byte1=\(buffer[1])")
+    }
+
+    func sendOutput(reportID: UInt32, data: [UInt8]) -> IOReturn {
+        guard let device else { return kIOReturnNotOpen }
+        var buffer = data
+        return IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(reportID), &buffer, buffer.count)
+    }
+
+    @discardableResult
+    func exchange(commandBytes: [UInt8], timeout: TimeInterval) -> [(reportID: UInt32, bytes: [UInt8])] {
+        // commandBytes excludes the 0xB2 report ID; appended into a 42-byte output report.
+        var out = [UInt8](repeating: 0, count: 42)
+        out[0] = 0xB2
+        for (i, b) in commandBytes.prefix(41).enumerated() { out[i + 1] = b }
+        let kr = sendOutput(reportID: 0xB2, data: out)
+        print("SetReport(output,0xB2) -> 0x\(String(UInt32(bitPattern: kr), radix: 16)) data=[\(hex(out))]")
+        guard kr == kIOReturnSuccess else { return [] }
+        _ = takeReports()
+        let end = Date().addingTimeInterval(timeout)
+        var matches: [(reportID: UInt32, bytes: [UInt8])] = []
+        while Date() < end {
+            CFRunLoopRunInMode(.defaultMode, 0.05, false)
+            for r in takeReports() {
+                if r.reportID >= 0x80 || r.reportID == 3 {
+                    print("input report 0x\(String(r.reportID, radix: 16)) len=\(r.bytes.count): [\(hex(r.bytes))]")
+                }
+                if r.reportID == 0xB1, r.bytes.count >= 2, r.bytes[1] == commandBytes.first {
+                    matches.append(r)
+                }
+            }
+            if !matches.isEmpty { break }
+        }
+        return matches
     }
 }
 
 let args = CommandLine.arguments
-let manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
-IOHIDManagerSetDeviceMatching(manager, [
-    kIOHIDVendorIDKey as String: 0x05AC,
-    kIOHIDProductIDKey as String: 0x024F,
-    kIOHIDTransportKey as String: "Bluetooth",
-] as CFDictionary)
-IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
-let kr = IOHIDManagerOpen(manager, 0)
-print("manager open: 0x\(String(UInt32(bitPattern: kr), radix: 16))")
-guard kr == kIOReturnSuccess, let set = IOHIDManagerCopyDevices(manager) else {
-    print("open failed or no devices")
+let mode = args.count > 1 ? args[1] : "info"
+let transport = ProcessInfo.processInfo.environment["K10_TRANSPORT"] ?? "Bluetooth"
+let probe = Probe()
+guard probe.open(transport: transport) else {
+    print("could not open a matching Keychron K10")
     exit(1)
 }
-print("devices: \(CFSetGetCount(set))")
-var ptrs = [UnsafeRawPointer?](repeating: nil, count: CFSetGetCount(set))
-CFSetGetValues(set, &ptrs)
-for raw in ptrs {
-    guard let raw else { continue }
-    let device = Unmanaged<IOHIDDevice>.fromOpaque(raw).takeUnretainedValue()
-    print("--- device ---")
-    print("product=\(prop(device, kIOHIDProductKey) ?? "nil") vendor=\(prop(device, kIOHIDVendorIDKey) ?? "nil") pid=\(prop(device, kIOHIDProductIDKey) ?? "nil") transport=\(prop(device, kIOHIDTransportKey) ?? "nil") serial=\(prop(device, kIOHIDSerialNumberKey) ?? "nil")")
-    print("primaryUsagePage=\(prop(device, kIOHIDPrimaryUsagePageKey) ?? "nil") primaryUsage=\(prop(device, kIOHIDPrimaryUsageKey) ?? "nil")")
-    if let d = prop(device, kIOHIDReportDescriptorKey) as? Data {
-        print("descriptor (\(d.count) bytes): \(hex(Array(d)))")
-        dumpDescriptor(Array(d))
-    } else { print("no descriptor") }
-    if let arr = IOHIDDeviceCopyMatchingElements(device, nil, 0) {
-        print("elements: \(CFArrayGetCount(arr))")
-        for idx in 0..<CFArrayGetCount(arr) {
-            guard let p = CFArrayGetValueAtIndex(arr, idx) else { continue }
-            let e = Unmanaged<IOHIDElement>.fromOpaque(p).takeUnretainedValue()
-            let type = IOHIDElementGetType(e)
-            let typeName: String
-            switch type {
-            case kIOHIDElementTypeInput_Misc: typeName = "input-misc"
-            case kIOHIDElementTypeInput_Button: typeName = "input-button"
-            case kIOHIDElementTypeInput_Axis: typeName = "input-axis"
-            case kIOHIDElementTypeInput_ScanCodes: typeName = "input-scan"
-            case kIOHIDElementTypeOutput: typeName = "output"
-            case kIOHIDElementTypeFeature: typeName = "feature"
-            case kIOHIDElementTypeCollection: typeName = "collection"
-            default: typeName = "type\(type)"
-            }
-            print("  \(typeName) reportID=\(IOHIDElementGetReportID(e)) page=0x\(String(IOHIDElementGetUsagePage(e), radix: 16)) usage=0x\(String(IOHIDElementGetUsage(e), radix: 16)) size=\(IOHIDElementGetReportSize(e)) count=\(IOHIDElementGetReportCount(e)) min=\(IOHIDElementGetLogicalMin(e)) max=\(IOHIDElementGetLogicalMax(e))")
-        }
+
+switch mode {
+case "info":
+    probe.summary()
+    probe.readBattery()
+case "read":
+    probe.readBattery()
+case "observe":
+    let seconds = args.count > 2 ? Double(args[2]) ?? 3 : 3
+    _ = probe.takeReports()
+    print("observing input reports for \(seconds)s...")
+    probe.run(seconds: seconds)
+    for r in probe.takeReports() {
+        print("input report 0x\(String(r.reportID, radix: 16)) len=\(r.bytes.count): [\(hex(r.bytes))]")
     }
-    // battery element cached value
-    if let arr = IOHIDDeviceCopyMatchingElements(device, nil, 0) {
-        for idx in 0..<CFArrayGetCount(arr) {
-            guard let p = CFArrayGetValueAtIndex(arr, idx) else { continue }
-            let e = Unmanaged<IOHIDElement>.fromOpaque(p).takeUnretainedValue()
-            if IOHIDElementGetType(e) == kIOHIDElementTypeInput_Misc, IOHIDElementGetReportID(e) == 3 {
-                let pointer = UnsafeMutablePointer<Unmanaged<IOHIDValue>>.allocate(capacity: 1)
-                defer { pointer.deallocate() }
-                let r = IOHIDDeviceGetValue(device, e, pointer)
-                let v = pointer.pointee.takeRetainedValue()
-                print("cached report3: value=\(IOHIDValueGetIntegerValue(v)) ts=\(IOHIDValueGetTimeStamp(v)) result=0x\(String(UInt32(bitPattern: r), radix: 16))")
-            }
-        }
+case "b2":
+    guard args.count > 2, let cmd = parseHex(args[2]), !cmd.isEmpty else {
+        print("usage: probe b2 <hex-command-bytes> [timeoutSeconds]")
+        exit(2)
     }
-    // direct get report 3
-    var buf = [UInt8](repeating: 0, count: 64)
-    var len = buf.count
-    let r3 = IOHIDDeviceGetReport(device, kIOHIDReportTypeInput, 3, &buf, &len)
-    print("GetReport(input,3): kr=0x\(String(UInt32(bitPattern: r3), radix: 16)) len=\(len) bytes=[\(hex(Array(buf.prefix(max(0,len)))))]")
+    let timeout = args.count > 3 ? Double(args[3]) ?? 3 : 3
+    probe.exchange(commandBytes: cmd, timeout: timeout)
+    // keep listening briefly for late input reports
+    probe.run(seconds: 0.5)
+    for r in probe.takeReports() {
+        print("late input report 0x\(String(r.reportID, radix: 16)) len=\(r.bytes.count): [\(hex(r.bytes))]")
+    }
+case "get":
+    guard args.count > 4, let reportID = UInt32(args[3]), let lenArg = Int(args[4]) else {
+        print("usage: probe get <input|output|feature> <reportID> <len>")
+        exit(2)
+    }
+    let kind: IOHIDReportType
+    switch args[2] {
+    case "input", "0": kind = kIOHIDReportTypeInput
+    case "output", "1": kind = kIOHIDReportTypeOutput
+    case "feature", "2": kind = kIOHIDReportTypeFeature
+    default:
+        print("usage: probe get <input|output|feature> <reportID> <len>")
+        exit(2)
+    }
+    guard let device = probe.device else { exit(1) }
+    var buffer = [UInt8](repeating: 0, count: max(1, lenArg))
+    var length = buffer.count
+    let kr = IOHIDDeviceGetReport(device, kind, CFIndex(reportID), &buffer, &length)
+    print("GetReport(type=\(kind), id=\(reportID)): kr=0x\(String(UInt32(bitPattern: kr), radix: 16)) len=\(length) bytes=[\(hex(Array(buffer.prefix(max(0, length)))))]")
+case "feature-set":
+    guard args.count > 3, let reportID = UInt32(args[2]), let payload = parseHex(args[3]) else {
+        print("usage: probe feature-set <reportID> <hex-payload>")
+        exit(2)
+    }
+    guard let device = probe.device else { exit(1) }
+    var buffer = payload
+    let kr = IOHIDDeviceSetReport(device, kIOHIDReportTypeFeature, CFIndex(reportID), &buffer, buffer.count)
+    print("SetReport(feature, \(reportID)): kr=0x\(String(UInt32(bitPattern: kr), radix: 16)) len=\(buffer.count) bytes=[\(hex(buffer))]")
+default:
+    print("unknown mode \(mode)")
 }
-IOHIDManagerClose(manager, 0)
