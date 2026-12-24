@@ -1,5 +1,10 @@
 import AppKit
 
+if CommandLine.arguments.contains("--hfd-probe") {
+    HFDProbe.run()
+    exit(0)
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 if let first = arguments.first,
    first.hasPrefix("--keep-awake") || first.hasPrefix("--auto-sleep")

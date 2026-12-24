@@ -3,7 +3,9 @@ import PackageDescription
 
 let package = Package(
     name: "K10Battery",
-    platforms: [.macOS(.v15)],
+    // String form so editors/toolchains with an older PackageDescription still parse it
+    // (the .v15 enum symbol was only added in PackageDescription 6.0).
+    platforms: [.macOS("15.0")],
     products: [
         .library(name: "K10BatteryCore", targets: ["K10BatteryCore"]),
         .executable(name: "K10Battery", targets: ["K10Battery"]),
