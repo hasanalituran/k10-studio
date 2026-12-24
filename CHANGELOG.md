@@ -42,7 +42,13 @@ All notable changes to this project are documented here. The format follows
   auto-sleep, status symbol, shorter footnotes.
 - EEPROM survey: the module's 255-byte storage map (sleep enable, timer mode, selector and
   three per-Bluetooth-channel 38-byte state records; the app only reads the records).
-- Read-only `--dump-ram <hex-address> <length>` diagnostic CLI mode.
+- Read-only `--dump-ram <hex-address> <length>` diagnostic CLI mode (reads RAM, EEPROM and
+  the CYW20730 mask ROM through feature 0x71/0x72).
+- Research: reversed the ROM battery monitor (`hidd/app/hidbattmonitor.cpp`): timer every
+  3000 ms, 8-sample rounded ADC average, percent = (avg − 1545) × 100 / 265 clamped, live
+  percentage at battery object `+0x14` (`0x20ca48`), report-on-change flag `config[0x13] = 0`
+  on K10 (why HID report 3 is frozen). Verified live: charging while connected raised the
+  live byte 68 → 82 → 100 with no reboot while HID stayed at 68. See `docs/research.md`.
 - Live-verified timer selection (30 min from Keep Awake = two writes; 10 min = timer byte
   only) and the Settings UI write path.
 - Headless `--keep-awake-state`, `--keep-awake-on`, `--keep-awake-off` and

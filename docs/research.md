@@ -174,6 +174,52 @@ guard values, payloads and the approval-gated write sequence live in
   writing `0x55` restored `live=0x55 saved=0x55` (auto-sleep ON, 10 min). See
   `docs/keep-awake-design.md` for timings and details.
 
+## Live battery percentage (zero-drop, ROM read) — verified 2026-12-25
+
+The CYW20730 **mask ROM** (`0x00000000+`) can be read through the same feature
+`0x71`/`0x72` memory-read helper used for RAM/EEPROM (e.g. `0x0004c2f4` returns the
+battery-service vtable; 32-byte chunks). ROM strings identify `hidd/app/hidbattmonitor.cpp`
+and `hidd/drivers/batterydriver.cpp`. No flashing or patching is involved.
+
+- **Battery service object** at `appobj+0x74` (`0x20c86c+0x74` → live `0x20ca34`, heap):
+  - `+0x00` vtable `0x0004c2f4` (ROM; entries `0x28a9, 0x28dd, 0x28e3, 0x290b, 0x2925,
+    0x2949, 0x296d, 0x298b, 0x298f, 0x2993, 0x29cd, 0x2a11, 0x2a2f, 0x2ab1, 0x2ac1`);
+  - `+0x04` cached HID report 3 buffer `03 <cached%> dc 2c 26 d1 3c d6` (what
+    `GetReport(3)` / `B2 40` return);
+  - `+0x14` **live percentage** (`0x20ca48`), updated continuously;
+  - `+0x18…+0x37` 8 × uint32 **raw ADC ring buffer**, `+0x58` running sum, `+0x5c` rounded
+    average, `+0x60` ring index;
+  - `+0x64` converter object (`0x20cad8`, ROM vtable `0x0004bd28`), `+0x68` interval 3000,
+    `+0x6c` pointer `0x20c128`.
+- **Config** at RAM `0x2005c8` (copy of EEPROM TLV `0xB9`): interval `config[1..4] = 3000 ms`,
+  sample count `config[9] = 8`, `config+0x0a` u16 = `1810` (max), `config+0x0c` u16 = `1545`
+  (min), `config[0x10] = 100` (maxLevel), `config[0x11] = 3` (report ID),
+  `config[0x12] = 8` (report length), `config[0x13] = 0` (report-on-change; K2 has `1`).
+  The `0` explains why K10 never pushes HID change reports and report 3 stays frozen.
+- **ROM algorithm** (Thumb-2, disassembled from read chunks):
+  - timer callback `0x2992` (~3000 ms) → `vtable+0x38` (`0x2ac0`) → one sample, recompute,
+    notify;
+  - `takeSample` `0x2a2e`: reads one ADC value via driver `0x1b3a2` → `0x1bc58`, replaces the
+    oldest ring slot (wrap at `config[9]`), updates the running sum, then
+    `avg = round(sum / 8)` (remainder ≥ 4 rounds up) → `+0x5c`;
+  - `computePercent` `0x2ab0` → converter `0x1b3ac`:
+    `percent = clamp((avg − 1545) × 100 / (1810 − 1545), 0, 100)` (integer division);
+    stored at `+0x14`.
+  - Full-measure routine `0x28a8` takes `config[9]` samples, computes the percent and copies
+    `+0x14` into the cached report byte `+0x05` (used at boot / connect).
+- **Live verification**: samples 20 s apart while discharging moved the ring buffer (ADC
+  counts ~1723–1732) and `live` tracked the rounded average exactly (`1727 → 68`,
+  `1728 → 69`), while `cached` stayed at the last HID refresh. After plugging USB-C in
+  Bluetooth mode (charging, no reboot): `cached=68 live=82 avg=1776` then
+  `cached=68 live=100 avg=1824.25` — the live byte rises immediately during charging while
+  report 3 stays frozen. (Charge gauge reads high while charging, as observed before.)
+- **Consequence**: the app can read the live percentage over Bluetooth in a few feature
+  memory reads (milliseconds, no BT drop, no module reboot): read `0x200414` → app object
+  (vtable `0x208d5c`), `[app+0x74]` → battery object (vtable `0x0004c2f4`), live percent at
+  `+0x14`, cached report at `+0x04`, config at `0x2005c8`. `B2 30` remains the fallback /
+  hard-resync path. The read-only watcher script used for this test lives at
+  `/tmp/k10-battery-watch.py` (log `/tmp/k10-battery-watch.log`).
+
 ## Sources / prior work
 
 - Keychron K10 key combinations (Fn+B bands): <https://www.keychron.com/blogs/news/k10-key-combinations>
