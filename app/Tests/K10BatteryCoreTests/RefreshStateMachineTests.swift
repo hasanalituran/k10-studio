@@ -6,81 +6,96 @@ final class RefreshStateMachineTests: XCTestCase {
 
     private func verifiedSession(at base: Date, percent: Int = 80) -> RefreshStateMachine {
         var m = RefreshStateMachine(now: base)
-        XCTAssertEqual(m.deviceAttached(at: base), [.sendRefreshCommand])
-        XCTAssertEqual(m.refreshAckReceived(at: base.addingTimeInterval(0.1)), [])
-        XCTAssertEqual(m.deviceDetached(at: base.addingTimeInterval(0.2)), [])
-        XCTAssertEqual(m.deviceAttached(at: base.addingTimeInterval(0.3)), [.readBattery])
-        XCTAssertEqual(m.batteryReadSucceeded(percent, at: base.addingTimeInterval(0.4)), [.publishPowerSource(percent: percent)])
+        XCTAssertEqual(m.deviceAttached(at: base), [.readBattery])
+        XCTAssertEqual(
+            m.batteryReadSucceeded(percent, at: base.addingTimeInterval(0.05)),
+            [.publishPowerSource(percent: percent)]
+        )
         return m
     }
 
-    func testAttachAckDetachAttachReadHappyPath() {
+    func testAttachReadsWithoutSendingRefreshCommand() {
         var m = RefreshStateMachine(now: t0)
-        XCTAssertEqual(m.deviceAttached(at: t0), [.sendRefreshCommand])
-        XCTAssertEqual(m.phase, .awaitingAck(deadline: t0.addingTimeInterval(3)))
+        XCTAssertEqual(m.deviceAttached(at: t0), [.readBattery])
+        XCTAssertEqual(m.phase, .awaitingRead(nextAttemptAt: t0, attemptsLeft: 5))
         XCTAssertTrue(m.connected)
         XCTAssertFalse(m.verified)
-        XCTAssertNil(m.percent)
 
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(1)), [])
-        let ackAt = t0.addingTimeInterval(0.1)
-        XCTAssertEqual(m.refreshAckReceived(at: ackAt), [])
-        XCTAssertEqual(m.phase, .awaitingReconnect(deadline: ackAt.addingTimeInterval(20)))
-
-        XCTAssertEqual(m.deviceDetached(at: t0.addingTimeInterval(5.7)), [])
-        XCTAssertEqual(m.phase, .pendingReconnect)
-        XCTAssertFalse(m.verified)
-
-        let attachAt = t0.addingTimeInterval(6.1)
-        XCTAssertEqual(m.deviceAttached(at: attachAt), [.readBattery])
-        XCTAssertEqual(m.phase, .awaitingRead(nextAttemptAt: attachAt, attemptsLeft: 5))
-
-        let readAt = t0.addingTimeInterval(6.2)
+        let readAt = t0.addingTimeInterval(0.05)
         XCTAssertEqual(m.batteryReadSucceeded(75, at: readAt), [.publishPowerSource(percent: 75)])
         XCTAssertEqual(m.phase, .idle)
         XCTAssertTrue(m.connected)
         XCTAssertTrue(m.verified)
         XCTAssertEqual(m.percent, 75)
         XCTAssertEqual(m.updatedAt, readAt)
-        XCTAssertEqual(m.lastRefreshAt, readAt)
-        XCTAssertFalse(m.failure)
+        XCTAssertNil(m.lastRefreshAt)
 
-        let snap = m.snapshot(now: t0.addingTimeInterval(7), permissionGranted: true)
+        let snap = m.snapshot(now: t0.addingTimeInterval(1), permissionGranted: true)
         XCTAssertEqual(snap.percent, 75)
         XCTAssertTrue(snap.verified)
         XCTAssertTrue(snap.connected)
         XCTAssertFalse(snap.isRefreshing)
-        XCTAssertEqual(snap.updatedAt, readAt)
     }
 
-    func testSendFailure() {
-        var m = RefreshStateMachine(now: t0)
-        _ = m.deviceAttached(at: t0)
-        XCTAssertEqual(m.refreshCommandFailed(at: t0.addingTimeInterval(0.2)), [])
+    func testManualRefreshHappyPath() {
+        var m = verifiedSession(at: t0)
+        XCTAssertNil(m.lastRefreshAt)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.manual, at: start), [.sendRefreshCommand])
+        XCTAssertEqual(m.phase, .awaitingAck(deadline: start.addingTimeInterval(3)))
+        XCTAssertEqual(m.tick(at: start.addingTimeInterval(1)), [])
+
+        let ackAt = start.addingTimeInterval(0.1)
+        XCTAssertEqual(m.refreshAckReceived(at: ackAt), [])
+        XCTAssertEqual(m.phase, .awaitingReconnect(deadline: ackAt.addingTimeInterval(20)))
+
+        XCTAssertEqual(m.deviceDetached(at: start.addingTimeInterval(5.7)), [])
+        XCTAssertEqual(m.phase, .pendingReconnect)
+        XCTAssertFalse(m.verified)
+
+        let attachAt = start.addingTimeInterval(6.1)
+        XCTAssertEqual(m.deviceAttached(at: attachAt), [.readBattery])
+        XCTAssertEqual(m.phase, .awaitingRead(nextAttemptAt: attachAt, attemptsLeft: 5))
+
+        let readAt = start.addingTimeInterval(6.2)
+        XCTAssertEqual(m.batteryReadSucceeded(75, at: readAt), [.publishPowerSource(percent: 75)])
+        XCTAssertEqual(m.phase, .idle)
+        XCTAssertTrue(m.verified)
+        XCTAssertEqual(m.percent, 75)
+        XCTAssertEqual(m.updatedAt, readAt)
+        XCTAssertEqual(m.lastRefreshAt, readAt)
+    }
+
+    func testSendFailureKeepsLastVerifiedValue() {
+        var m = verifiedSession(at: t0)
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(10)), [.sendRefreshCommand])
+        XCTAssertEqual(m.refreshCommandFailed(at: t0.addingTimeInterval(10.2)), [])
         XCTAssertEqual(m.phase, .idle)
         XCTAssertTrue(m.failure)
-        XCTAssertEqual(m.lastFailureAt, t0.addingTimeInterval(0.2))
+        XCTAssertEqual(m.lastFailureAt, t0.addingTimeInterval(10.2))
         XCTAssertTrue(m.connected)
-        XCTAssertFalse(m.verified)
+        XCTAssertTrue(m.verified)
+        XCTAssertEqual(m.percent, 80)
     }
 
     func testAckTimeout() {
-        var m = RefreshStateMachine(now: t0)
-        _ = m.deviceAttached(at: t0)
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(2.9)), [])
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(3.0)), [])
+        var m = verifiedSession(at: t0)
+        _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(10))
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(12.9)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(13.0)), [])
         XCTAssertEqual(m.phase, .idle)
         XCTAssertTrue(m.failure)
-        XCTAssertEqual(m.lastFailureAt, t0.addingTimeInterval(3.0))
+        XCTAssertEqual(m.lastFailureAt, t0.addingTimeInterval(13.0))
+        XCTAssertTrue(m.verified)
     }
 
     func testReadRetriesThenFailure() {
-        var m = RefreshStateMachine(now: t0)
-        _ = m.deviceAttached(at: t0)
-        _ = m.refreshAckReceived(at: t0.addingTimeInterval(0.1))
-        _ = m.deviceDetached(at: t0.addingTimeInterval(5.7))
-        let attachAt = t0.addingTimeInterval(6.1)
-        _ = m.deviceAttached(at: attachAt)
+        var m = verifiedSession(at: t0)
+        _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(10))
+        _ = m.refreshAckReceived(at: t0.addingTimeInterval(10.1))
+        _ = m.deviceDetached(at: t0.addingTimeInterval(15.7))
+        let attachAt = t0.addingTimeInterval(16.1)
+        XCTAssertEqual(m.deviceAttached(at: attachAt), [.readBattery])
 
         var now = attachAt
         for remaining in stride(from: 4, through: 1, by: -1) {
@@ -99,14 +114,12 @@ final class RefreshStateMachineTests: XCTestCase {
         XCTAssertTrue(m.failure)
         XCTAssertEqual(m.lastFailureAt, now)
         XCTAssertFalse(m.verified)
-        XCTAssertNil(m.percent)
+        XCTAssertEqual(m.percent, 80)
     }
 
     func testDetachGraceWithdrawsOnceAndQuitWithdraws() {
-        var m = RefreshStateMachine(now: t0)
-        _ = m.deviceAttached(at: t0)
-        _ = m.refreshAckReceived(at: t0.addingTimeInterval(0.1))
-        _ = m.deviceDetached(at: t0.addingTimeInterval(1))
+        var m = verifiedSession(at: t0)
+        XCTAssertEqual(m.deviceDetached(at: t0.addingTimeInterval(1)), [])
         XCTAssertEqual(m.tick(at: t0.addingTimeInterval(10.9)), [])
         XCTAssertEqual(m.tick(at: t0.addingTimeInterval(11)), [.withdrawPowerSource])
         XCTAssertEqual(m.tick(at: t0.addingTimeInterval(12)), [])
@@ -114,19 +127,19 @@ final class RefreshStateMachineTests: XCTestCase {
     }
 
     func testReattachWithinGraceCancelsWithdrawalAndCompletesPendingRefresh() {
-        var m = RefreshStateMachine(now: t0)
-        _ = m.deviceAttached(at: t0)
-        _ = m.refreshAckReceived(at: t0.addingTimeInterval(0.1))
-        _ = m.deviceDetached(at: t0.addingTimeInterval(1))
+        var m = verifiedSession(at: t0)
+        _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(1))
+        _ = m.refreshAckReceived(at: t0.addingTimeInterval(1.1))
+        _ = m.deviceDetached(at: t0.addingTimeInterval(2))
         XCTAssertEqual(m.deviceAttached(at: t0.addingTimeInterval(5)), [.readBattery])
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(11)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(12)), [])
         XCTAssertEqual(m.tick(at: t0.addingTimeInterval(20)), [])
     }
 
     func testDetachDuringAwaitingAckWaitsForReconnectAndReads() {
-        var m = RefreshStateMachine(now: t0)
-        _ = m.deviceAttached(at: t0)
-        XCTAssertEqual(m.deviceDetached(at: t0.addingTimeInterval(0.05)), [])
+        var m = verifiedSession(at: t0)
+        _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(1))
+        XCTAssertEqual(m.deviceDetached(at: t0.addingTimeInterval(1.05)), [])
         XCTAssertEqual(m.phase, .pendingReconnect)
         XCTAssertEqual(m.tick(at: t0.addingTimeInterval(30)), [.withdrawPowerSource])
         XCTAssertEqual(m.deviceAttached(at: t0.addingTimeInterval(60)), [.readBattery])
@@ -135,92 +148,67 @@ final class RefreshStateMachineTests: XCTestCase {
     func testReadTimeoutIsTreatedAsFailedAttempt() {
         var m = RefreshStateMachine(now: t0)
         _ = m.deviceAttached(at: t0)
-        _ = m.refreshAckReceived(at: t0.addingTimeInterval(0.1))
-        _ = m.deviceDetached(at: t0.addingTimeInterval(5.7))
-        let attachAt = t0.addingTimeInterval(6.1)
-        _ = m.deviceAttached(at: attachAt)
-        XCTAssertEqual(m.tick(at: attachAt.addingTimeInterval(14.9)), [])
-        XCTAssertEqual(m.tick(at: attachAt.addingTimeInterval(15.0)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(14.9)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(15.0)), [])
         guard case .awaitingRead(let nextAt, let left) = m.phase else {
             return XCTFail("expected retry awaitingRead, got \(m.phase)")
         }
         XCTAssertEqual(left, 4)
-        XCTAssertEqual(nextAt, attachAt.addingTimeInterval(16.0))
+        XCTAssertEqual(nextAt, t0.addingTimeInterval(16.0))
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(16.0)), [.readBattery])
     }
 
-    func testAutoRefreshNeedsIdleAwakeIntervalAndNotInFlight() {
+    func testAwayRefreshRespectsFailureBackoffButManualNeverDoes() {
         var m = verifiedSession(at: t0)
-        XCTAssertEqual(m.lastRefreshAt, t0.addingTimeInterval(0.4))
-        m.noteActivity(at: t0.addingTimeInterval(10))
+        _ = m.requestRefresh(.manual, at: t0.addingTimeInterval(10))
+        _ = m.refreshCommandFailed(at: t0.addingTimeInterval(10.5))
+        XCTAssertTrue(m.failure)
 
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(65)), [])   // idle 55 s
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(71)), [])   // interval not reached
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(301)), [.sendRefreshCommand])
-        XCTAssertEqual(m.phase, .awaitingAck(deadline: t0.addingTimeInterval(304)))
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(302)), [])   // in flight
+        // 119.5 s after the failure: backoff blocks the away trigger.
+        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(130)), [])
+        // Manual is never blocked by backoff and clears the failure.
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(131)), [.sendRefreshCommand])
+        XCTAssertFalse(m.failure)
 
-        _ = m.refreshAckReceived(at: t0.addingTimeInterval(301.1))
-        _ = m.deviceDetached(at: t0.addingTimeInterval(301.2))
-        _ = m.deviceAttached(at: t0.addingTimeInterval(301.3))
-        XCTAssertEqual(m.batteryReadSucceeded(79, at: t0.addingTimeInterval(301.4)), [.publishPowerSource(percent: 79)])
-        XCTAssertEqual(m.lastRefreshAt, t0.addingTimeInterval(301.4))
-
-        // Activity resets the idle window: 59 s later is too soon, 61 s is fine once the interval elapses.
-        m.noteActivity(at: t0.addingTimeInterval(400))
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(459)), [])
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(461)), [])
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(601.5)), [.sendRefreshCommand])
+        _ = m.refreshCommandFailed(at: t0.addingTimeInterval(131.5))
+        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(250)), [])
+        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(252)), [.sendRefreshCommand])
     }
 
-    func testAutoRefreshSuppressedOutsideAwakeWindow() {
+    func testRefreshRequiresConnectionAndNoRefreshInFlight() {
+        var m = RefreshStateMachine(now: t0)
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0), [])
+        XCTAssertEqual(m.requestRefresh(.away, at: t0), [])
+
+        _ = m.deviceAttached(at: t0)   // plain attach read pending
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.1)), [])
+        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(0.1)), [])
+
+        _ = m.batteryReadSucceeded(80, at: t0.addingTimeInterval(0.2))
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.3)), [.sendRefreshCommand])
+        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.4)), [])
+        XCTAssertEqual(m.requestRefresh(.away, at: t0.addingTimeInterval(0.4)), [])
+    }
+
+    func testTicksNeverStartARefreshOnTheirOwn() {
         var m = verifiedSession(at: t0)
         m.noteActivity(at: t0.addingTimeInterval(10))
-        // Interval is long elapsed, idle > 60 s, but keyboard presumed asleep (> 480 s since activity).
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(491)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(301)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(1000)), [])
+        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(100_000)), [])
         XCTAssertEqual(m.phase, .idle)
     }
 
-    func testAutoRefreshSuppressedWhileDisconnected() {
-        var m = verifiedSession(at: t0)
-        m.noteActivity(at: t0.addingTimeInterval(10))
-        _ = m.deviceDetached(at: t0.addingTimeInterval(100))
-        let effects = m.tick(at: t0.addingTimeInterval(310))
-        XCTAssertEqual(effects, [.withdrawPowerSource])
-        XCTAssertFalse(effects.contains(.sendRefreshCommand))
-    }
-
-    func testFailureBackoffBlocksAutoButNotManualLaunch() {
-        var m = verifiedSession(at: t0)
-        m.noteActivity(at: t0.addingTimeInterval(340))
-        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(350)), [.sendRefreshCommand])
-        XCTAssertEqual(m.refreshCommandFailed(at: t0.addingTimeInterval(350.5)), [])
-        XCTAssertTrue(m.failure)
-
-        // Within 120 s backoff: auto is suppressed even though idle/awake/interval are satisfied.
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(411)), [])
-
-        // Manual is not blocked by backoff and clears the failure.
-        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(360)), [.sendRefreshCommand])
-        XCTAssertFalse(m.failure)
-
-        // Simulate another failure and confirm auto resumes after the backoff.
-        XCTAssertEqual(m.refreshCommandFailed(at: t0.addingTimeInterval(360.5)), [])
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(460)), [])
-        XCTAssertEqual(m.tick(at: t0.addingTimeInterval(481)), [.sendRefreshCommand])
-
-        // Launch trigger is not gated by backoff either.
-        var m2 = verifiedSession(at: t0)
-        _ = m2.requestRefresh(.manual, at: t0.addingTimeInterval(350))
-        _ = m2.refreshCommandFailed(at: t0.addingTimeInterval(350.5))
-        XCTAssertEqual(m2.requestRefresh(.launch, at: t0.addingTimeInterval(351)), [.sendRefreshCommand])
-    }
-
-    func testManualRequiresConnectionAndNoRefreshInFlight() {
+    func testKeyboardAwakeWindowFromAttachAndActivity() {
         var m = RefreshStateMachine(now: t0)
-        XCTAssertEqual(m.requestRefresh(.manual, at: t0), [])
+        XCTAssertFalse(m.isKeyboardAwake(at: t0))
         _ = m.deviceAttached(at: t0)
-        XCTAssertEqual(m.requestRefresh(.manual, at: t0.addingTimeInterval(0.5)), [])
-        XCTAssertEqual(m.requestRefresh(.auto, at: t0.addingTimeInterval(0.5)), [])
+        XCTAssertTrue(m.isKeyboardAwake(at: t0.addingTimeInterval(479)))
+        XCTAssertFalse(m.isKeyboardAwake(at: t0.addingTimeInterval(481)))
+
+        m.noteActivity(at: t0.addingTimeInterval(100))
+        XCTAssertTrue(m.isKeyboardAwake(at: t0.addingTimeInterval(579)))
+        XCTAssertFalse(m.isKeyboardAwake(at: t0.addingTimeInterval(581)))
     }
 
     func testSeedLastKnownShowsDimmedUnverifiedValue() {

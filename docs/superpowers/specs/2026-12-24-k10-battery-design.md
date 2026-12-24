@@ -61,9 +61,9 @@ design. This revision adds a verified software refresh mechanism found afterward
 - After re-attach the percentage is **fresh**: stale 10% → 56% → 72% → 75% as the
   battery charged (the keyboard's voltage-based gauge reads high while charging).
 - If the keyboard has auto-slept (10 min idle), the rebooted module did **not**
-  auto-reattach for 6 minutes until the user interacted. So auto-refresh must only
-  run while the keyboard is awake; a manual refresh may end in "waiting for keyboard"
-  until the next key press.
+  auto-reattach for 6 minutes until the user interacted. So automatic refresh must
+  only run while the keyboard is awake (checked via last HID activity); a pending
+  refresh simply completes on the next attach.
 - Repeating the command worked twice cleanly (07:42 and 07:51 UTC). The main MCU
   state (backlight etc.) is untouched; the pairing stays intact.
 
@@ -137,16 +137,13 @@ design. This revision adds a verified software refresh mechanism found afterward
   (and product "Keychron K10" guard). Input Monitoring flow as the probe: check
   access; if missing, request, open the Input Monitoring settings pane once, poll
   every 1 s until granted; menu shows "Grant Input Monitoring…".
-- **Freshness gate:** a percentage is shown as current and published to macOS only
-  after a **verified refresh** in the current connected session (a read taken after
-  the `B2 30` refresh cycle, or a pending refresh completing on attach). A plain
-  `GetReport` value, a value read on an ordinary attach, or a persisted value is
-  never presented as current on its own. Without a verified value the menu shows
-  the persisted last-known value dimmed plus the state ("Refreshing battery…",
-  "Couldn't refresh — try Refresh Now") and no accessory power source is
-  published. If the keyboard is detached while a refresh is pending, the app
-  simply waits for it to reconnect and completes the refresh then — no "press a
-  key" prompt is shown.
+- **Freshness gate:** a percentage is shown as current and published to macOS after
+  any successful read **in the current connected session** — either the plain read
+  done on connect, or the read taken after a `B2 30` refresh cycle. A persisted
+  value from a previous connection is shown dimmed only until the connect read
+  completes and is never published. If the keyboard is detached while a refresh is
+  pending, the app simply waits for it to reconnect and completes the refresh then
+  — no "press a key" prompt is shown.
 - Read: `IOHIDDeviceGetReport(device, kIOHIDReportTypeInput, 3)`, parse
   `[0x03, percent, …]` (also accept `[percent]` / `[0x03, percent]` short forms;
   reject outside 0–100). All HID reads and `SetReport` calls run on a background
@@ -154,60 +151,65 @@ design. This revision adds a verified software refresh mechanism found afterward
 - Activity tracking: input-report callbacks for report IDs 1, 2, 12, 17 update
   `lastActivityAt` only (counts/timestamps; content never inspected, logged or
   stored). Report ID `0xB1` replies are inspected only for the `B1 30 01` refresh
-  ack. Report ID 3 updates the percentage.
-- **Attach/detach callbacks:** an attach that completes an in-flight or pending
-  refresh only re-reads (verified). Any other attach (keyboard powered on, cable
-  mode, wake/reconnect) starts a refresh automatically as the first verification
-  of that session. Keyboard auto-sleep does not detach in practice; attach events
-  are power switch, cable mode, wake/reconnect, or our own refresh. Detach marks
-  the device away (see grace rule below).
-- **Refresh Now (manual)** and **auto refresh** share one refresh state machine:
-  1. Guard: matched device attached, no refresh in flight (manual additionally
-     ignores all backoff and idle/awake gates).
+  ack. Report ID 3 updates the percentage. `isKeyboardAwake(at:)` is true while the
+  latest of `lastAttachAt` / `lastActivityAt` is within 8 min (inside the keyboard's
+  10-min auto-sleep window).
+- **Connect/disconnect hooks:** every attach (keyboard powered on, cable mode back,
+  wake/reconnect, or completion of our own refresh) starts a plain `GetReport(3)`
+  read — **no `B2 30` is sent on connect or on app launch**. The keyboard measures its
+  battery at power-on, so a connect after power-on already reports a fresh value;
+  an attach that completes a pending refresh reads the fresh post-refresh value.
+  Detach marks the device away and schedules the 10 s grace below. Keyboard
+  auto-sleep does not detach in practice.
+- **Refresh Now (manual)** and **away refresh** share one refresh state machine:
+  1. Guard: matched device attached, phase idle. Away additionally requires: not
+     within 120 s of a failure, keyboard awake, and the user provably away (below).
+     Manual is never gated by backoff or away-ness.
   2. Send output report `B2 30` (42 bytes, `[0xB2, 0x30, 0…]`, report ID `0xB2`).
      `SetReport` failure → `refreshFailed` (see failure rule).
-  3. Expect ack `B1 30 01` within ~3 s (input callback). Failure →
-     `refreshFailed`.
+  3. Expect ack `B1 30 01` within ~3 s (input callback). Failure → `refreshFailed`.
   4. Expect detach then attach within 20 s. This detach is expected (see Power
-     source). If no attach by timeout → state `awaitingReconnect` (a pending
-     refresh); stop sending commands and wait silently — the next attach
-     completes the pending refresh with a read. No prompt or notice is shown.
+     source). If no attach by timeout → pending refresh; stop sending commands and
+     wait silently — the next attach completes it with a read. No prompt is shown.
   5. After the attach caused by the refresh, retry `GetReport(3)` up to 5 times over
      ~10 s (the first call can block ~4–5 s during module boot). Success → update
-     percentage, `lastReadingAt`, `lastRefreshAt`, clear failure/backoff, verify
-     the power source, return to connected.
-- **Failure rule (ack/send failure or read retries exhausted):** state
-  `refreshFailed`; keep the last verified value and its timestamp (or the dimmed
-  persisted value if none); the power source stays published with the last verified
-  value if one exists from this session and the device is still attached, otherwise
-  no power source is published. Automatic refresh backs off for 2 min; **manual
-  Refresh Now is never blocked by backoff** (only by no device or in-flight).
-- **Auto refresh policy:** ticker every 15 s; refresh when a verified-capable
-  session is connected, not in flight, not in manual-failure backoff,
-  `lastRefreshAt` older than 5 min, keyboard awake (`lastActivityAt` within the
-  last 8 min, inside the keyboard's 10-min auto-sleep window) and keyboard idle
-  ≥ 60 s. This avoids interrupting typing and avoids refreshing a sleeping keyboard
-  (which would not auto-reattach).
-- **Launch:** on startup, if connected, start a refresh immediately (fresh first
-  reading); if the keyboard is asleep, the pending refresh waits for the next
-  attach. If disconnected, show persisted last-known dimmed and wait for attach
-  (which starts a refresh).
+     percentage, `updatedAt`, `lastRefreshAt`, clear failure/backoff, publish the
+     power source, return to idle.
+- **Failure rule (ack/send failure or read retries exhausted):** back to idle with
+  `failure`; keep the last value and its timestamp (or the dimmed persisted value if
+  none). An existing power source entry stays as-is if the device is still attached;
+  a new/withdrawn entry is not created on failure. The 120 s backoff blocks only the
+  away trigger; manual Refresh Now is never blocked (only by no device/in-flight).
+- **Away refresh (the only automatic trigger):** the 1 s tick treats the user as
+  away when the screen is locked (`CGSSessionScreenIsLocked`), the display is asleep
+  (`CGDisplayIsAsleep`), or the session is off-console (`kCGSSessionOnConsoleKey`
+  false). After the user has been continuously away for **20 s**, if connected, idle
+  and the keyboard is awake, send a refresh; mark it attempted for this away period
+  (no repeats). Any return before 20 s cancels it. This lets the module reboot while
+  nobody can be typing; there is **no timer-based refresh during active use**
+  because the module's ~5.6 s reboot fuse after the ack cannot be cancelled and
+  resuming typing in that window loses keys.
+- **Typing detection:** the app tracks K10 HID activity timestamps (no content) and
+  gates away refresh on the keyboard being awake; system-wide idle is also available
+  (`IOHIDSystem` `HIDIdleTime`, `CGEventSource.secondsSinceLastEventType`) but no
+  idle timer is used, since away-ness is the only guaranteed-safe moment.
+- **Launch:** no refresh command; if connected, the attach/start read supplies the
+  value; if disconnected, show the persisted last-known dimmed and wait for attach
+  (which reads).
 - **Detach grace:** on any detach (refresh-caused or not) keep the power source for
   10 s; a reattach within grace cancels withdrawal and completes/restarts the state
-  as above. If still detached after 10 s (this includes `awaitingReconnect` with a
-  sleeping/off keyboard), withdraw the power source and mark disconnected; the
-  menu keeps the last value dimmed while the pending refresh keeps waiting for the
-  keyboard to return.
+  as above. If still detached after 10 s, withdraw the power source and mark
+  disconnected; the menu keeps the last value dimmed while a pending refresh keeps
+  waiting for the keyboard to return.
 - Errors are logged with `os.Logger` (subsystem `dev.hasanalituran.k10battery`);
   no keystroke data is ever logged.
 
 ### Power source (`PowerSourcePublisher`)
 
-- Publish only after a verified refresh reading in the current session; update on
-  every new verified reading; never publish a plain/unverified read. Keep the entry
-  through the brief refresh detach (10 s grace; no flicker in the widget). Withdraw
-  after 10 s still detached (including `awaitingReconnect` with a sleeping/off
-  keyboard), on confirmed disconnect, and on quit.
+- Publish only after a successful read in the current connection (connect read or
+  refresh read); update on every new read; never publish a persisted value. Keep the
+  entry through the brief refresh detach (10 s grace; no flicker in the widget).
+  Withdraw after 10 s still detached, on confirmed disconnect, and on quit.
 - Details: `Type: Accessory Source`, `Accessory Category: Keyboard`,
   `Accessory Identifier: DC:2C:26:D1:3C:D6`, `Name: Keychron K10`,
   `Current Capacity: <percent>`, `Max Capacity: 100`,
@@ -259,12 +261,12 @@ app/
 ### Verification
 
 - Unit tests (`swift test`): parser fixtures (fresh % forms, invalid values, ack
-  matches/rejects); refresh state machine transitions (send ok, `SetReport`
-  failure, ack success/timeout, detach/attach, read success/retry, retries exhausted
-  → `refreshFailed`, reconnect timeout → `awaitingReconnect`, pending refresh
-  completed by a later attach, manual vs auto eligibility incl. idle window/awake
-  window/interval/in-flight, backoff never blocking manual, 10 s detach grace,
-  freshness gate: no plain/persisted value published); power-source details
+  matches/rejects); refresh state machine transitions (attach read without command,
+  send ok, `SetReport` failure, ack success/timeout, detach/attach, read
+  success/retry, retries exhausted → `refreshFailed`, reconnect timeout → pending
+  reconnect, pending refresh completed by a later attach, away backoff never
+  blocking manual, 10 s detach grace, ticks never start a refresh on their own,
+  keyboard-awake window, persisted value dimmed until read); power-source details
   (clamping, CFBoolean, identifier/name); title/icon/tint and relative-time
   formatting.
 - Build, sign, install to `/Applications`, launch (manual end-to-end):
@@ -273,7 +275,9 @@ app/
   - **Refresh Now** produces ack → detach/attach (~6 s total) → updated value, and
     the `pmset -g accps` entry persists through the refresh;
   - charging in BT mode for a few minutes → refresh shows the higher percentage;
-  - typing continuously suppresses auto refresh; idling ≥60 s triggers it after 5 min;
+  - no refresh happens on a timer or while keys are being pressed; locking the screen
+    (or display asleep) for ≥20 s triggers one away refresh while away; unlocking
+    within 20 s triggers none;
   - keyboard switched off / cable mode → entry withdrawn, menu greyed; switch back →
     re-reads and republishes;
   - rebuild + relaunch keeps Input Monitoring; Launch at Login toggles; Quit withdraws
@@ -285,21 +289,18 @@ app/
 
 - App name/bundle/install: **K10 Battery**, `dev.hasanalituran.k10battery`,
   `/Applications/K10 Battery.app`; Apple Development signed.
-- Refresh command: only `B2 30`; automatic every 5 min when connected, keyboard
-  awake (activity in last 8 min) and idle ≥60 s; manual Refresh Now always allowed
-  (never blocked by backoff, only by no device/in-flight); an automatic first
-  refresh on launch and on any attach that doesn't complete a pending refresh.
-- Freshness gate: nothing is shown as current or published to macOS until a refresh
-  verifies it in the current session; plain reads and persisted values are
-  last-known only (dimmed).
+- Refresh command: only `B2 30`; manual Refresh Now stays, plus the automatic away
+  refresh (screen locked / display asleep / off-console for ≥20 s, keyboard awake,
+  120 s failure backoff for away only). No timer-based refresh during active use.
+- Connect/disconnect hooks: attach reads `GetReport(3)` with no refresh command;
+  detach dims/keeps value, withdraws the power source after the 10 s grace.
 - On refresh the power source stays published through detaches of ≤10 s; it is
-  withdrawn after 10 s detached (including `awaitingReconnect`), on real
-  disconnect, or on quit.
-- Reconnect timeout: no prompt; a pending refresh waits silently for the next
-  attach, which completes it with a read (no repeated commands, no repeated
-  blips).
+  withdrawn after 10 s detached (including a pending refresh waiting for the
+  keyboard), on real disconnect, or on quit.
+- A pending refresh waits silently for the next attach (no prompt, no repeated
+  commands).
 - Send/ack failures or exhausted post-attach read retries → `refreshFailed`, last
-  verified value kept, auto backoff 2 min, manual retry still available.
+  value kept, away backoff 2 min, manual retry still available.
 - No charging indicator, notifications, history, or custom widget in v1.
 - Last-known value persisted for display only (dimmed); power source published only
   after a verified refresh in the current session.

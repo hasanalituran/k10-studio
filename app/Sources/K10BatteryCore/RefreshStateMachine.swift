@@ -1,8 +1,6 @@
 import Foundation
 
 public struct RefreshConfig: Equatable {
-    public var autoInterval: TimeInterval = 300
-    public var minimumIdle: TimeInterval = 60
     public var awakeWindow: TimeInterval = 480
     public var ackTimeout: TimeInterval = 3
     public var attachTimeout: TimeInterval = 20
@@ -16,7 +14,10 @@ public struct RefreshConfig: Equatable {
 }
 
 public enum RefreshTrigger {
-    case manual, launch, auto, attach
+    /// User clicked Refresh Now. Never gated by backoff.
+    case manual
+    /// The user is provably away (screen locked, display asleep, session inactive).
+    case away
 }
 
 public enum RefreshEffect: Equatable {
@@ -44,11 +45,13 @@ public struct RefreshStateMachine {
     public private(set) var failure = false
     public private(set) var lastRefreshAt: Date?
     public private(set) var lastActivityAt: Date?
+    public private(set) var lastAttachAt: Date?
     public private(set) var lastFailureAt: Date?
 
     private var graceDeadline: Date?
     private var readOutstanding = false
     private var readDeadline: Date?
+    private var refreshPending = false
 
     public init(now: Date, config: RefreshConfig = RefreshConfig()) {
         self.config = config
@@ -64,15 +67,26 @@ public struct RefreshStateMachine {
         lastActivityAt = now
     }
 
+    /// True while the keyboard is expected to be awake (inside its 10-minute auto-sleep window).
+    public func isKeyboardAwake(at now: Date) -> Bool {
+        let reference = [lastActivityAt, lastAttachAt].compactMap { $0 }.max()
+        guard let reference else { return false }
+        return now <= reference.addingTimeInterval(config.awakeWindow)
+    }
+
+    /// Connecting reads the stored battery value (fresh when the keyboard just powered on)
+    /// without sending a refresh command. An attach that completes a pending refresh reads too.
     public mutating func deviceAttached(at now: Date) -> [RefreshEffect] {
         connected = true
         graceDeadline = nil
+        lastAttachAt = now
         switch phase {
         case .awaitingReconnect, .pendingReconnect:
             return startRead(at: now)
         case .idle:
             verified = false
-            return requestRefresh(.attach, at: now)
+            refreshPending = false
+            return startRead(at: now)
         case .awaitingAck, .awaitingRead:
             return []
         }
@@ -85,7 +99,7 @@ public struct RefreshStateMachine {
         readDeadline = nil
         switch phase {
         case .idle:
-            break
+            refreshPending = false
         case .awaitingAck, .awaitingReconnect, .pendingReconnect, .awaitingRead:
             phase = .pendingReconnect
         }
@@ -96,8 +110,13 @@ public struct RefreshStateMachine {
     @discardableResult
     public mutating func requestRefresh(_ trigger: RefreshTrigger, at now: Date) -> [RefreshEffect] {
         guard connected, case .idle = phase else { return [] }
-        if trigger == .auto, !canAutoRefresh(at: now) { return [] }
+        if trigger == .away,
+           let lastFailureAt,
+           now < lastFailureAt.addingTimeInterval(config.failureBackoff) {
+            return []
+        }
         failure = false
+        refreshPending = true
         phase = .awaitingAck(deadline: now.addingTimeInterval(config.ackTimeout))
         return [.sendRefreshCommand]
     }
@@ -121,8 +140,11 @@ public struct RefreshStateMachine {
         updatedAt = now
         verified = true
         failure = false
-        lastRefreshAt = now
         lastFailureAt = nil
+        if refreshPending {
+            lastRefreshAt = now
+            refreshPending = false
+        }
         phase = .idle
         readOutstanding = false
         readDeadline = nil
@@ -170,10 +192,6 @@ public struct RefreshStateMachine {
         case .pendingReconnect, .idle:
             break
         }
-
-        if connected, case .idle = phase, canAutoRefresh(at: now) {
-            effects.append(contentsOf: requestRefresh(.auto, at: now))
-        }
         return effects
     }
 
@@ -205,20 +223,8 @@ public struct RefreshStateMachine {
         phase = .idle
         failure = true
         lastFailureAt = now
+        refreshPending = false
         readOutstanding = false
         readDeadline = nil
-    }
-
-    private func canAutoRefresh(at now: Date) -> Bool {
-        guard connected, case .idle = phase, let activity = lastActivityAt else { return false }
-        guard now >= activity.addingTimeInterval(config.minimumIdle) else { return false }
-        guard now <= activity.addingTimeInterval(config.awakeWindow) else { return false }
-        if let lastFailureAt, now < lastFailureAt.addingTimeInterval(config.failureBackoff) {
-            return false
-        }
-        if let lastRefreshAt, now < lastRefreshAt.addingTimeInterval(config.autoInterval) {
-            return false
-        }
-        return true
     }
 }

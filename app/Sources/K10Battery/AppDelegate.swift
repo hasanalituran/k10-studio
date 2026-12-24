@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import K10BatteryCore
 import IOKit.hid
 import os
@@ -14,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var permissionGranted = false
     private var startedReader = false
     private var openedSettingsForPermission = false
+    private static let awaySettleDelay: TimeInterval = 20
+    private var awaySince: Date?
+    private var awayRefreshAttempted = false
 
     override init() {
         state = RefreshStateMachine(now: Date())
@@ -88,7 +92,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     // MARK: - State machine glue
 
     private func tick() {
-        apply(state.tick(at: Date()))
+        let now = Date()
+        if isAwayFromMac() {
+            if awaySince == nil {
+                awaySince = now
+                awayRefreshAttempted = false
+            }
+            // Refresh only after the user has been away for a while, so an accidental
+            // lock/unlock cannot put the module reboot in the middle of typing.
+            if !awayRefreshAttempted, let awaySince,
+               now.timeIntervalSince(awaySince) >= Self.awaySettleDelay,
+               state.connected, state.isKeyboardAwake(at: now),
+               case .idle = state.phase {
+                awayRefreshAttempted = true
+                apply(state.requestRefresh(.away, at: now))
+                return
+            }
+        } else {
+            awaySince = nil
+            awayRefreshAttempted = false
+        }
+        apply(state.tick(at: now))
+    }
+
+    /// Screen locked, display asleep, or the user session is no longer on the console.
+    private func isAwayFromMac() -> Bool {
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return true }
+        if let session = CGSessionCopyCurrentDictionary() as? [String: Any] {
+            if let locked = session["CGSSessionScreenIsLocked"] as? Bool, locked { return true }
+            if let onConsole = session["kCGSSessionOnConsoleKey"] as? Bool, !onConsole { return true }
+        }
+        return false
     }
 
     private func refreshNow() {
