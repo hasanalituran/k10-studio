@@ -63,7 +63,12 @@ final class HFDProtocolTests: XCTestCase {
         let page = HFDProtocol.packets(for: theme)[3]
         XCTAssertEqual(page[41], 15)
         XCTAssertEqual(page[42], 15)
-        XCTAssertEqual(page[43], 3)
+        // Breathing has no direction field, so its direction byte stays zero.
+        XCTAssertEqual(page[43], 0)
+        // Direction is clamped only on modes that support it (Horizontal gradient, 0x0B, slot 10).
+        let directed = LightingTheme(name: "Directed", activeMode: .effect, effect: BuiltInEffect(value: 0x0B, color: .white, brightness: 15, speed: 0, direction: 99))
+        let directedPage = HFDProtocol.packets(for: directed)[4]
+        XCTAssertEqual(directedPage[32 + 11], 3)
 
         let unknown = LightingTheme(name: "Unknown", activeMode: .effect, effect: BuiltInEffect(value: 0xFE, color: .white, brightness: 15, speed: 0, direction: 0))
         let packets = HFDProtocol.packets(for: unknown)
