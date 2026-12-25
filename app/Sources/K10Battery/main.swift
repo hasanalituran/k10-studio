@@ -6,7 +6,17 @@ if CommandLine.arguments.contains("--hfd-probe") {
 }
 
 if CommandLine.arguments.contains("--hfd-yellow") {
-    HFDProbe.writeStaticColor(red: 0xFF, green: 0xC8, blue: 0x00)
+    HFDProbe.writeStaticColor()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--hfd-effect") {
+    HFDProbe.writeEffect()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--hfd-test-key") {
+    HFDProbe.writeTestKey()
     exit(0)
 }
 
