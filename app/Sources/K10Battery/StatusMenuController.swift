@@ -113,13 +113,19 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         // is changed in Settings… (no Auto-sleep submenu in the menu).
         addDisabled(autoSleep.statusLine, to: menu)
 
+        var historyGraph: HistoryGraphView?
         if context.history.points.count >= 2 {
             menu.addItem(.separator())
             let historyTitle = context.history.summary ?? "Battery history (24 h)"
-            menu.addItem(Self.makeInfoItem(
-                title: historyTitle,
-                image: Self.sparklineImage(points: context.history.points)
-            ))
+            addDisabled(historyTitle, to: menu)
+            // A real menu separator under the heading, so it matches the other separators.
+            menu.addItem(.separator())
+            let view = HistoryGraphView(points: context.history.points)
+            historyGraph = view
+            let graphItem = NSMenuItem(title: "Battery history graph", action: nil, keyEquivalent: "")
+            graphItem.isEnabled = false
+            graphItem.view = view
+            menu.addItem(graphItem)
         }
 
         menu.addItem(.separator())
@@ -157,12 +163,24 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let quit = NSMenuItem(title: "Quit K10 Battery", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
+
+        // AppKit sizes the menu after all items; stretch the history graph across the
+        // full inner menu width (~14 pt is the menu's horizontal padding around views).
+        if let historyGraph {
+            menu.update()
+            let fullWidth = menu.size.width - 14
+            if fullWidth > historyGraph.frame.width {
+                historyGraph.frame.size.width = fullWidth
+                historyGraph.needsDisplay = true
+                menu.update()
+            }
+        }
     }
 
     /// Builds a non-interactive info row rendered with a real label view so it draws in
     /// the normal menu text colour. (A disabled `NSMenuItem` title is dimmed by AppKit on
     /// macOS 27, which made the status lines look blurred; a custom item view is not.)
-    private static func makeInfoItem(title: String, image: NSImage? = nil) -> NSMenuItem {
+    private static func makeInfoItem(title: String) -> NSMenuItem {
         let font = NSFont.menuFont(ofSize: 0)
         let label = NSTextField(labelWithString: title)
         label.font = font
@@ -175,29 +193,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let labelWidth = ceil(label.frame.width) + 6
         let labelHeight = ceil(label.frame.height)
 
-        let inset: CGFloat = 14
-        let spacing: CGFloat = 8
-        let imageSize = image?.size ?? .zero
-        let imageWidth = image == nil ? 0 : imageSize.width + spacing
-        let height = max(22, max(imageSize.height + 2, labelHeight))
-        let width = ceil(inset * 2 + imageWidth + labelWidth)
+        // Align info rows with the clickable items' title column (past the icon gutter).
+        let inset = MenuLayout.leadingInset
+        let height = max(22, labelHeight)
+        let width = ceil(inset + labelWidth + MenuLayout.trailingInset)
         let row = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-
-        var textX = inset
-        if let image {
-            let imageView = NSImageView(frame: NSRect(
-                x: inset,
-                y: ((height - imageSize.height) / 2).rounded(),
-                width: imageSize.width,
-                height: imageSize.height
-            ))
-            imageView.image = image
-            imageView.imageScaling = .scaleNone
-            row.addSubview(imageView)
-            textX += imageWidth
-        }
         label.frame = NSRect(
-            x: textX,
+            x: inset,
             y: ((height - labelHeight) / 2).rounded(),
             width: labelWidth,
             height: labelHeight
@@ -221,39 +223,102 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         button.performClick(nil)
     }
 
-    /// Draws the normalized battery history points as a small template image for a menu item.
-    static func sparklineImage(points: [SparklinePoint]) -> NSImage {
-        let size = NSSize(width: 160, height: 22)
-        let image = NSImage(size: size)
-        image.lockFocus()
-        defer { image.unlockFocus() }
-        let inset: CGFloat = 3
-        let width = size.width - inset * 2
-        let height = size.height - inset * 2
-
-        let path = NSBezierPath()
-        path.lineWidth = 1.6
-        path.lineJoinStyle = .round
-        path.lineCapStyle = .round
-        for (index, point) in points.enumerated() {
-            let x = inset + CGFloat(point.x) * width
-            let y = inset + CGFloat(point.y) * height
-            if index == 0 {
-                path.move(to: NSPoint(x: x, y: y))
-            } else {
-                path.line(to: NSPoint(x: x, y: y))
-            }
-        }
-        NSColor.black.setStroke()
-        path.stroke()
-        image.isTemplate = true
-        return image
-    }
-
     @objc private func refreshNow() { onRefresh() }
     @objc private func toggleLogin() { onToggleLogin() }
     @objc private func openInputMonitoring() { onOpenInputMonitoring() }
     @objc private func openLightingStudio() { onOpenLightingStudio() }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func quit() { onQuit() }
+}
+
+/// Shared column insets: text starts at the clickable items' title column, and the
+/// trailing edge matches the key-equivalent column / info rows.
+private enum MenuLayout {
+    static let leadingInset: CGFloat = 29
+    static let trailingInset: CGFloat = 10
+}
+
+/// Non-interactive sparkline row drawn to the full width of the menu item view, with
+/// dotted percentage reference lines and a right-side axis label column (right-aligned
+/// with the key equivalents).
+private final class HistoryGraphView: NSView {
+    private let points: [SparklinePoint]
+
+    private static let topInset: CGFloat = 8
+    private static let bottomInset: CGFloat = 4
+    private static let graphHeight: CGFloat = 36
+    private static let graphVerticalPadding: CGFloat = 2
+    private static let axisLabelGap: CGFloat = 4
+    private static let labelFont = NSFont.systemFont(ofSize: 8.5, weight: .medium)
+    private static let totalHeight: CGFloat = topInset + graphHeight + bottomInset
+
+    init(points: [SparklinePoint]) {
+        self.points = points
+        super.init(frame: NSRect(x: 0, y: 0, width: 200, height: Self.totalHeight))
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let left = MenuLayout.leadingInset
+        let right = bounds.width - MenuLayout.trailingInset
+        let graphTop = Self.topInset
+        let labelAttributes: [NSAttributedString.Key: Any] = [
+            .font: Self.labelFont,
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        let labelWidth = ([100, 50, 0].map { "\($0)%" as NSString }
+            .map { $0.size(withAttributes: labelAttributes).width }
+            .max() ?? 0)
+        let graphWidth = max(1, right - left - labelWidth - Self.axisLabelGap)
+        let usableHeight = Self.graphHeight - Self.graphVerticalPadding * 2
+        func y(forPercent percent: CGFloat) -> CGFloat {
+            graphTop + Self.graphVerticalPadding + (1 - percent / 100) * usableHeight
+        }
+
+        // Dotted reference lines at 0/25/50/75/100 %, with a right-aligned axis.
+        for level in [CGFloat(0), 25, 50, 75, 100] {
+            let line = NSBezierPath()
+            line.move(to: NSPoint(x: left, y: y(forPercent: level)))
+            line.line(to: NSPoint(x: left + graphWidth, y: y(forPercent: level)))
+            line.lineWidth = 1
+            line.setLineDash([2, 3], count: 2, phase: 0)
+            NSColor.separatorColor.withAlphaComponent(level == 50 ? 0.75 : 0.5).setStroke()
+            line.stroke()
+        }
+
+        for level in [100, 50, 0] {
+            let text = "\(level)%" as NSString
+            let size = text.size(withAttributes: labelAttributes)
+            let labelY = min(
+                max(y(forPercent: CGFloat(level)) - size.height / 2, graphTop),
+                graphTop + Self.graphHeight - size.height
+            )
+            text.draw(
+                at: NSPoint(x: right - size.width, y: labelY),
+                withAttributes: labelAttributes
+            )
+        }
+
+        guard points.count >= 2 else { return }
+        let path = NSBezierPath()
+        path.lineWidth = 1.6
+        path.lineJoinStyle = .round
+        path.lineCapStyle = .round
+        for (index, point) in points.enumerated() {
+            let x = left + CGFloat(point.x) * graphWidth
+            let pointY = graphTop + Self.graphVerticalPadding + (1 - CGFloat(point.y)) * usableHeight
+            if index == 0 {
+                path.move(to: NSPoint(x: x, y: pointY))
+            } else {
+                path.line(to: NSPoint(x: x, y: pointY))
+            }
+        }
+        NSColor.labelColor.setStroke()
+        path.stroke()
+    }
 }
