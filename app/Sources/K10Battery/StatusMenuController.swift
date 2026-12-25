@@ -17,7 +17,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onRefresh: () -> Void
     private let onToggleLogin: () -> Void
     private let onOpenInputMonitoring: () -> Void
-    private let onSelectAutoSleep: (AutoSleepSetting) -> Void
     private let onMenuWillOpen: () -> Void
     private let onOpenLightingStudio: () -> Void
     private let onOpenSettings: () -> Void
@@ -29,7 +28,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onRefresh: @escaping () -> Void,
         onToggleLogin: @escaping () -> Void,
         onOpenInputMonitoring: @escaping () -> Void,
-        onSelectAutoSleep: @escaping (AutoSleepSetting) -> Void,
         onMenuWillOpen: @escaping () -> Void,
         onOpenLightingStudio: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
@@ -39,7 +37,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onRefresh = onRefresh
         self.onToggleLogin = onToggleLogin
         self.onOpenInputMonitoring = onOpenInputMonitoring
-        self.onSelectAutoSleep = onSelectAutoSleep
         self.onMenuWillOpen = onMenuWillOpen
         self.onOpenLightingStudio = onOpenLightingStudio
         self.onOpenSettings = onOpenSettings
@@ -112,17 +109,17 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         addDisabled(presentation.statusLine, to: menu)
         if let detail = presentation.detailLine { addDisabled(detail, to: menu) }
         if let note = presentation.note { addDisabled(note, to: menu) }
+        // Read-only auto-sleep state lives with the other status lines; the setting itself
+        // is changed in Settings… (no Auto-sleep submenu in the menu).
+        addDisabled(autoSleep.statusLine, to: menu)
 
         if context.history.points.count >= 2 {
             menu.addItem(.separator())
-            let historyItem = NSMenuItem(
-                title: context.history.summary ?? "Battery history (24 h)",
-                action: nil,
-                keyEquivalent: ""
-            )
-            historyItem.image = Self.sparklineImage(points: context.history.points)
-            historyItem.isEnabled = false
-            menu.addItem(historyItem)
+            let historyTitle = context.history.summary ?? "Battery history (24 h)"
+            menu.addItem(Self.makeInfoItem(
+                title: historyTitle,
+                image: Self.sparklineImage(points: context.history.points)
+            ))
         }
 
         menu.addItem(.separator())
@@ -130,20 +127,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         refresh.target = self
         refresh.isEnabled = context.canRefresh
         menu.addItem(refresh)
-
-        let autoSleepItem = NSMenuItem(title: "Auto-sleep", action: nil, keyEquivalent: "")
-        let submenu = NSMenu()
-        for (index, setting) in AutoSleepSetting.allCases.enumerated() {
-            let choice = NSMenuItem(title: setting.title, action: #selector(selectAutoSleep(_:)), keyEquivalent: "")
-            choice.target = self
-            choice.tag = index
-            choice.state = autoSleep.setting == setting ? .on : .off
-            submenu.addItem(choice)
-        }
-        autoSleepItem.submenu = submenu
-        autoSleepItem.isEnabled = autoSleep.canChange && !autoSleep.isBusy
-        menu.addItem(autoSleepItem)
-        addDisabled(autoSleep.statusLine, to: menu)
 
         menu.addItem(.separator())
         let lightingStudio = NSMenuItem(
@@ -176,10 +159,66 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    private func addDisabled(_ title: String, to menu: NSMenu) {
+    /// Builds a non-interactive info row rendered with a real label view so it draws in
+    /// the normal menu text colour. (A disabled `NSMenuItem` title is dimmed by AppKit on
+    /// macOS 27, which made the status lines look blurred; a custom item view is not.)
+    private static func makeInfoItem(title: String, image: NSImage? = nil) -> NSMenuItem {
+        let font = NSFont.menuFont(ofSize: 0)
+        let label = NSTextField(labelWithString: title)
+        label.font = font
+        label.textColor = .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        label.sizeToFit()
+        // sizeToFit includes the cell's text insets; add slack so the text never
+        // truncates with an ellipsis.
+        let labelWidth = ceil(label.frame.width) + 6
+        let labelHeight = ceil(label.frame.height)
+
+        let inset: CGFloat = 14
+        let spacing: CGFloat = 8
+        let imageSize = image?.size ?? .zero
+        let imageWidth = image == nil ? 0 : imageSize.width + spacing
+        let height = max(22, max(imageSize.height + 2, labelHeight))
+        let width = ceil(inset * 2 + imageWidth + labelWidth)
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+
+        var textX = inset
+        if let image {
+            let imageView = NSImageView(frame: NSRect(
+                x: inset,
+                y: ((height - imageSize.height) / 2).rounded(),
+                width: imageSize.width,
+                height: imageSize.height
+            ))
+            imageView.image = image
+            imageView.imageScaling = .scaleNone
+            row.addSubview(imageView)
+            textX += imageWidth
+        }
+        label.frame = NSRect(
+            x: textX,
+            y: ((height - labelHeight) / 2).rounded(),
+            width: labelWidth,
+            height: labelHeight
+        )
+        row.addSubview(label)
+
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
-        menu.addItem(item)
+        item.view = row
+        return item
+    }
+
+    private func addDisabled(_ title: String, to menu: NSMenu) {
+        menu.addItem(Self.makeInfoItem(title: title))
+    }
+
+    /// Opens the status-item menu programmatically (used by Settings' Done button to
+    /// return to the main menu).
+    func openMenu() {
+        guard item.isVisible, let button = item.button else { return }
+        button.performClick(nil)
     }
 
     /// Draws the normalized battery history points as a small template image for a menu item.
@@ -214,11 +253,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func refreshNow() { onRefresh() }
     @objc private func toggleLogin() { onToggleLogin() }
     @objc private func openInputMonitoring() { onOpenInputMonitoring() }
-    @objc private func selectAutoSleep(_ sender: NSMenuItem) {
-        let all = AutoSleepSetting.allCases
-        guard sender.tag >= 0, sender.tag < all.count else { return }
-        onSelectAutoSleep(all[sender.tag])
-    }
     @objc private func openLightingStudio() { onOpenLightingStudio() }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func quit() { onQuit() }

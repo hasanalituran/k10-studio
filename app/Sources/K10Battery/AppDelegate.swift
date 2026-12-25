@@ -62,7 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             onRefresh: { [weak self] in self?.refreshNow() },
             onToggleLogin: { [weak self] in self?.toggleLogin() },
             onOpenInputMonitoring: { [weak self] in self?.inputMonitoring.openSettings() },
-            onSelectAutoSleep: { [weak self] setting in self?.autoSleepSelected(setting) },
             onMenuWillOpen: { [weak self] in self?.menuWillOpen() },
             onOpenLightingStudio: { [weak self] in self?.openLightingStudio() },
             onOpenSettings: { [weak self] in self?.openSettings() },
@@ -325,11 +324,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         store.onDisconnectChange = { [weak self] enabled in self?.setDisconnectNotificationsEnabled(enabled) }
         store.onMenuBarDisplayModeChange = { [weak self] mode in self?.setMenuBarDisplayMode(mode) }
         store.onSelectAutoSleep = { [weak self] setting in self?.autoSleepSelected(setting) }
-        let controller = SettingsWindowController(store: store)
+        let controller = SettingsWindowController(store: store) { [weak self] in
+            self?.finishSettings()
+        }
         settingsStore = store
         settingsWindow = controller
         queryKeepAwakeState()
         controller.present()
+    }
+
+    /// Done in Settings: close the window and return to the main (status) menu.
+    private func finishSettings() {
+        settingsWindow?.window?.performClose(nil)
+        DispatchQueue.main.async { [weak self] in
+            self?.menuController.openMenu()
+        }
     }
 
     // MARK: - Auto-sleep setting

@@ -199,9 +199,11 @@ interruption level), `KeepAwakeController` (separate `IOHIDManager`, main-thread
 non-blocking steps: connect → version query → guard reads → planned 1–2 byte EEPROM writes
 → readback → restart → reconnect verification), `SettingsWindowController`/
 `SettingsStore`/`SettingsView` (SwiftUI form), and `StatusMenuController` (display modes
-including hidden/None, sparkline menu item, Auto-sleep submenu with 4 radio choices +
-status line, Settings…). Reopening the app (`applicationShouldHandleReopen`) opens
-Settings, which is the way back when the menu bar item is hidden.
+including hidden/None, sparkline menu item, auto-sleep status line in the top status
+block; the Auto-sleep setting itself lives in Settings…). Reopening the app
+(`applicationShouldHandleReopen`) opens Settings, which is the way back when the menu
+bar item is hidden; Settings has an explicit Done button (Return) that closes the window
+and reopens the main menu (Esc closes it too).
 
 ### Refresh state machine (live-read first)
 

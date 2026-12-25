@@ -36,6 +36,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Settings window: added an explicit **Done** button (Return) that closes Settings and
+  reopens the main menu (Esc closes it too); removed the Keyboard section's bottom
+  explanatory footnote and its redundant auto-sleep status line (the line now shows only
+  while updating, waiting for verification or before the state is read).
+- Main menu: status/info lines now draw in the normal menu text colour instead of the
+  dimmed disabled style; the read-only auto-sleep state sits in the top status block
+  with the battery status, and the Auto-sleep submenu and read-only auto-sleep menu item
+  were removed — change auto-sleep in **Settings…**.
 - Compact theme file format v2: `themes.json` stores colours as `RRGGBB` hex strings and
   per-key colours as a first-seen palette plus run-length tokens
   (`{"palette":[…],"runs":"0:41 1:103"}`) behind a required `"format": 2` marker

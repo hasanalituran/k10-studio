@@ -71,11 +71,11 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   (hidden; battery-widget-only) in Settings.
 - **Asleep indicator:** when the keyboard is connected but has had no input for its
   auto-sleep timeout, the menu shows "Asleep — press a key to wake".
-- **Auto-sleep setting (10 / 20 / 30 min or Never = Keep Awake):** the menu's
-  **Auto-sleep** submenu and the Settings window let you pick **After 10 minutes**,
-  **After 20 minutes**, **After 30 minutes**, or **Never (Keep Awake)**. The read-only
-  state is loaded on connect ("Auto-sleep: on — after 20 min" / "Keep Awake on — battery
-  drains faster"). Changing it asks for confirmation, then writes the keyboard's own
+- **Auto-sleep setting (10 / 20 / 30 min or Never = Keep Awake):** change it in the
+  **Settings window** (**After 10 minutes**, **After 20 minutes**, **After 30 minutes**,
+  or **Never (Keep Awake)**). The read-only state is loaded on connect and shown in the
+  menu's status area ("Auto-sleep: on — after 20 min" / "Keep Awake on — battery drains
+  faster"). Changing it asks for confirmation, then writes the keyboard's own
   setting over the vendor maintenance protocol (feature `0x70` enable, one or two feature
   `0x74` single-byte EEPROM writes — `0x7e74` sleep on/off, `0x7e76` timer mode `0/1/2` —
   with readback, `0x75` restart) and verifies the live state and saved bytes after the
@@ -88,7 +88,8 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   working). Reopen **K10 Battery** from Applications or Spotlight to bring up Settings
   again and switch the menu bar item back on.
 - **Settings…** (⌘,) opens a window with notifications, disconnect alerts, menu bar
-  display mode, and the auto-sleep setting.
+  display mode, and the auto-sleep setting. **Done** (Return) closes it and returns to
+  the main menu; Esc closes it too.
 - **Lighting Studio…** (⌘L) opens the Lighting Studio window. Build themes while on
   Bluetooth and push them when the keyboard is plugged in via USB-C in **Cable mode**.
 
@@ -145,8 +146,7 @@ open "/Applications/K10 Battery.app"
 On first launch macOS opens the Input Monitoring pane; enable **K10 Battery**
 (accept *Quit & Reopen* if prompted). The menu bar item then shows the battery
 icon and percentage (red at ≤20%). Click it for status, battery history,
-**Refresh Now**, **Auto-sleep**, **Lighting Studio…**, **Settings…**, **Launch at Login**,
-and **Quit**.
+**Refresh Now**, **Lighting Studio…**, **Settings…**, **Launch at Login**, and **Quit**.
 
 Tests:
 
