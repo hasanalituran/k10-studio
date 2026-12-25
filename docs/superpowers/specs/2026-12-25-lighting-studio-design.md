@@ -92,7 +92,9 @@ built-in light button path will be investigated later).
   theme or using the keyboard's own lighting keys.
 - **Battery/TCC:** the app bundle id `dev.hasanalituran.k10battery` and install path
   `/Applications/K10 Battery.app` stay as-is so the existing Input Monitoring grant keeps
-  working. One app, one install.
+  working. One app, one install. (Approved note: once the combined feature set is proven,
+  we can later create/rebrand a full "Keychron K10 Studio"-style app; not part of this
+  plan.)
 
 ## Approaches considered
 
