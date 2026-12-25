@@ -8,6 +8,20 @@ public struct BatteryHistorySample: Equatable, Codable {
         self.date = date
         self.percent = min(100, max(0, percent))
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case date
+        case percent
+    }
+
+    /// Decoding goes through the clamping initialiser so no standalone decode can hold
+    /// an out-of-range percentage.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let date = try container.decode(Date.self, forKey: .date)
+        let percent = try container.decode(Int.self, forKey: .percent)
+        self.init(date: date, percent: percent)
+    }
 }
 
 /// Local record of verified battery readings. Used for the history sparkline and the drain
@@ -145,15 +159,22 @@ public enum BatteryDrain {
 
     /// Compact menu-friendly summary, e.g. "2.1%/h · ~22 h left".
     public static func summary(for estimate: DrainEstimate) -> String {
-        let rate = String(format: "%.1f%%/h", estimate.percentPerHour)
+        let rateValue = estimate.percentPerHour
         let hours = estimate.hoursRemaining
+        guard rateValue.isFinite, rateValue >= 0, hours.isFinite, hours >= 0 else {
+            return "Drain estimate unavailable"
+        }
+        let rate = String(format: "%.1f%%/h", rateValue)
+        // Cap hours before any Int conversion (a non-finite or astronomically large value
+        // must not trap).
+        let cappedHours = min(hours, 100_000)
         let remaining: String
-        if hours >= 1 {
-            let whole = Int(hours)
-            let minutes = Int((hours - Double(whole)) * 60)
+        if cappedHours >= 1 {
+            let whole = Int(cappedHours)
+            let minutes = Int((cappedHours - Double(whole)) * 60)
             remaining = minutes >= 10 ? "~\(whole) h \(minutes) min left" : "~\(whole) h left"
         } else {
-            remaining = "~\(max(1, Int((hours * 60).rounded()))) min left"
+            remaining = "~\(max(1, Int((cappedHours * 60).rounded()))) min left"
         }
         return "\(rate) · \(remaining)"
     }

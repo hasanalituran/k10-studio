@@ -141,6 +141,37 @@ final class BatteryHistoryTests: XCTestCase {
         XCTAssertEqual(restored, history)
     }
 
+    func testSampleDecodeClampsPercent() throws {
+        for (raw, expected) in [("999", 100), ("-7", 0), ("42", 42)] {
+            let sample = try JSONDecoder().decode(BatteryHistorySample.self, from: Data("{\"date\":0,\"percent\":\(raw)}".utf8))
+            XCTAssertEqual(sample.percent, expected)
+            XCTAssertEqual(sample.date, Date(timeIntervalSinceReferenceDate: 0))
+        }
+        let sample = BatteryHistorySample(date: t0, percent: 81)
+        XCTAssertEqual(try JSONDecoder().decode(BatteryHistorySample.self, from: JSONEncoder().encode(sample)), sample)
+    }
+
+    func testDrainSummaryHandlesInvalidEstimatesWithoutTrapping() {
+        let invalid = DrainEstimate(percentPerHour: .nan, hoursRemaining: 5, span: 1800, sampleCount: 2)
+        XCTAssertEqual(BatteryDrain.summary(for: invalid), "Drain estimate unavailable")
+        let bad = [
+            invalid,
+            DrainEstimate(percentPerHour: .infinity, hoursRemaining: 5, span: 1800, sampleCount: 2),
+            DrainEstimate(percentPerHour: 2, hoursRemaining: .nan, span: 1800, sampleCount: 2),
+            DrainEstimate(percentPerHour: 2, hoursRemaining: .infinity, span: 1800, sampleCount: 2),
+            DrainEstimate(percentPerHour: -1, hoursRemaining: 5, span: 1800, sampleCount: 2),
+            DrainEstimate(percentPerHour: 2, hoursRemaining: -1, span: 1800, sampleCount: 2),
+            DrainEstimate(percentPerHour: 2, hoursRemaining: 1e300, span: 1800, sampleCount: 2),
+        ]
+        for estimate in bad {
+            XCTAssertFalse(BatteryDrain.summary(for: estimate).isEmpty)
+        }
+        XCTAssertEqual(
+            BatteryDrain.summary(for: DrainEstimate(percentPerHour: 2, hoursRemaining: 1e300, span: 1800, sampleCount: 2)),
+            "2.0%/h · ~100000 h left"
+        )
+    }
+
     func testDecodingClampsPercentSortsAndCapsSamples() throws {
         let total = BatteryHistory.maxSamples + 50
         let samples = (0..<total).map { index in

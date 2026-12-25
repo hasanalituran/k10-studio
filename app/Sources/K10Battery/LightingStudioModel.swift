@@ -72,6 +72,8 @@ final class LightingStudioModel: ObservableObject {
               let index = library.themes.firstIndex(where: { $0.id == id }) else { return }
         var theme = library.themes[index]
         mutate(&theme)
+        // Keep in-memory values (display/editing) identical to what the file stores.
+        theme.name = LightingTheme.cappedName(theme.name)
         library.themes[index] = theme
         save()
     }
@@ -87,7 +89,7 @@ final class LightingStudioModel: ObservableObject {
     func duplicateSelected() {
         guard library.themes.count < ThemeLibrary.maxThemes, var copy = selectedTheme else { return }
         copy.id = UUID()
-        copy.name += " Copy"
+        copy.name = LightingTheme.duplicatedName(copy.name)
         library.themes.append(copy)
         library.selectedID = copy.id
         save()

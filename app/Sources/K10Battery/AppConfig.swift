@@ -15,6 +15,8 @@ enum AppConfig {
     static let disconnectNotificationDelay: TimeInterval = 60
     /// Periodic zero-drop live battery refresh interval while the keyboard is connected.
     static let autoRefreshInterval: TimeInterval = 60
+    /// Largest UserDefaults JSON blob (battery history / alert policy) decoded at launch.
+    static let maxStoredJSONBytes = 1_048_576
 
     enum DefaultsKey {
         static let lastPercent = "lastPercent"

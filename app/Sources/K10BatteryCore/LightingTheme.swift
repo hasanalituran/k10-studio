@@ -278,8 +278,17 @@ public struct LightingTheme: Codable, Equatable, Identifiable {
         case effect
     }
 
-    private static func cappedName(_ name: String) -> String {
+    /// Truncates a theme name to `maxNameLength` characters.
+    public static func cappedName(_ name: String) -> String {
         String(name.prefix(maxNameLength))
+    }
+
+    /// Name for a duplicated theme: always keeps the " Copy" suffix, shortening the
+    /// base name when needed to stay within `maxNameLength`.
+    public static func duplicatedName(_ name: String) -> String {
+        let suffix = " Copy"
+        let base = name.prefix(max(0, maxNameLength - suffix.count))
+        return String(base) + suffix
     }
 
     public init(from decoder: Decoder) throws {
@@ -357,6 +366,15 @@ public struct ThemeLibrary: Codable, Equatable {
     }
 
     public func encode(to encoder: Encoder) throws {
+        guard themes.count <= Self.maxThemes else {
+            throw EncodingError.invalidValue(
+                themes,
+                EncodingError.Context(
+                    codingPath: [CodingKeys.themes],
+                    debugDescription: "Too many themes (\(themes.count)), maximum is \(Self.maxThemes)"
+                )
+            )
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.formatVersion, forKey: .format)
         try container.encode(themes, forKey: .themes)

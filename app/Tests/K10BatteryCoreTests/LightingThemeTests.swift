@@ -171,13 +171,28 @@ final class LightingThemeTests: XCTestCase {
     }
 
     func testThemeCountIsCapped() throws {
-        let atCap = (0..<ThemeLibrary.maxThemes).map { LightingTheme(name: "T\($0)") }
-        let atCapData = try JSONEncoder().encode(ThemeLibrary(themes: atCap))
-        XCTAssertEqual(try JSONDecoder().decode(ThemeLibrary.self, from: atCapData).themes.count, ThemeLibrary.maxThemes)
+        let minimal = try XCTUnwrap(String(data: JSONEncoder().encode(LightingTheme(name: "T")), encoding: .utf8))
+        let atCapJSON = "{\"format\":2,\"themes\":[" + Array(repeating: minimal, count: ThemeLibrary.maxThemes).joined(separator: ",") + "]}"
+        XCTAssertEqual(try JSONDecoder().decode(ThemeLibrary.self, from: Data(atCapJSON.utf8)).themes.count, ThemeLibrary.maxThemes)
+        let overJSON = "{\"format\":2,\"themes\":[" + Array(repeating: minimal, count: ThemeLibrary.maxThemes + 1).joined(separator: ",") + "]}"
+        XCTAssertThrowsError(try JSONDecoder().decode(ThemeLibrary.self, from: Data(overJSON.utf8)))
 
-        let over = atCap + [LightingTheme(name: "One too many")]
-        let overData = try JSONEncoder().encode(ThemeLibrary(themes: over))
-        XCTAssertThrowsError(try JSONDecoder().decode(ThemeLibrary.self, from: overData))
+        let atCap = ThemeLibrary(themes: (0..<ThemeLibrary.maxThemes).map { LightingTheme(name: "T\($0)") })
+        XCTAssertNoThrow(try JSONEncoder().encode(atCap))
+        let over = ThemeLibrary(themes: (0..<(ThemeLibrary.maxThemes + 1)).map { LightingTheme(name: "T\($0)") })
+        XCTAssertThrowsError(try JSONEncoder().encode(over))
+    }
+
+    func testDuplicatedNameKeepsCopySuffixWithinLimit() {
+        XCTAssertEqual(LightingTheme.duplicatedName("Yellow"), "Yellow Copy")
+        let maxed = String(repeating: "a", count: LightingTheme.maxNameLength)
+        let copy = LightingTheme.duplicatedName(maxed)
+        XCTAssertEqual(copy.count, LightingTheme.maxNameLength)
+        XCTAssertTrue(copy.hasSuffix(" Copy"))
+        XCTAssertEqual(
+            String(copy.dropLast(" Copy".count)),
+            String(repeating: "a", count: LightingTheme.maxNameLength - " Copy".count)
+        )
     }
 
     func testOverlongRunsStringIsRejected() throws {

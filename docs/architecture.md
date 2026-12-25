@@ -46,7 +46,7 @@
 | `PowerSourcePublisher.swift` | `IOPSCreatePowerSource` / `IOPSSetPowerSourceDetails` / `IOPSReleasePowerSource` (IOKit SPI). No-op under `-DAPP_STORE_BUILD`. |
 | `StatusMenuController.swift` | `NSStatusItem` + menu built on open; Refresh Now, Launch at Login, Grant Input Monitoring…, Quit. |
 | `LoginItem.swift` | `SMAppService.mainApp` toggle. |
-| `AppConfig.swift` | Bundle id, log subsystem, settings URL, idle refresh delay, UserDefaults keys. |
+| `AppConfig.swift` | Bundle id, log subsystem, settings URL, idle refresh delay, stored JSON blob size cap (1 MiB), UserDefaults keys. |
 
 ## Threading
 
@@ -148,7 +148,7 @@ is why automatic refresh is gated on the keyboard being awake.
 | `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`); JSON form is a single `"RRGGBB"` hex string. |
 | `EffectCatalog.swift` | HFD mode table — Static, 18 built-in effects (`0x01…0x13`) and Off (`0x80`) — with capability flags (colour, brightness, speed, direction). |
 | `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; key 62 has no LED, key 83 = slot 115. |
-| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots; v2 JSON packs colours as first-seen palette ≤ 144 entries + run-length `index:count` tokens ≤ 2,048 chars covering exactly 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes (requires `"format": 2`; ≤ 150 themes; theme names ≤ 200 chars; older files rejected). Decode/encode clamp brightness/speed/direction (any integer input) and normalise unknown effect values to Off. |
+| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots; v2 JSON packs colours as first-seen palette ≤ 144 entries + run-length `index:count` tokens ≤ 2,048 chars covering exactly 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes (requires `"format": 2`; ≤ 150 themes on decode and encode; theme names ≤ 200 chars; older files rejected). Decode/encode clamp brightness/speed/direction (any integer input) and normalise unknown effect values to Off. |
 | `ThemeStore.swift` | JSON load/save of the theme library (atomic write, pretty-printed v2, starters on missing/corrupt/legacy/oversized file; reads at most 1 MiB via `FileHandle`; `save` refuses > 150 themes or > 1 MiB). |
 | `ThemeGenerators.swift` | Per-key helpers: fill, horizontal/vertical gradient, deterministic randomise, paint key, brightness/speed/direction clamping. |
 | `HFDProtocol.swift` | Packet builder: customisation on/off → start effect page → 5 effect-page packets → 3 empty → 9 colour blocks → selected page → end → start effect. |

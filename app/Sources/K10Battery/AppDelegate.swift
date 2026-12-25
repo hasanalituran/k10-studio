@@ -220,8 +220,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     // MARK: - Persistence
 
-    private static func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+    static func load<T: Decodable>(_ type: T.Type, key: String, defaults: UserDefaults = .standard) -> T? {
+        guard let data = defaults.data(forKey: key), data.count <= AppConfig.maxStoredJSONBytes else {
+            return nil
+        }
         return try? JSONDecoder().decode(type, from: data)
     }
 

@@ -136,6 +136,26 @@ final class LightingStudioModelEditingTests: XCTestCase {
         XCTAssertEqual(harness.savedLibrary(), model.library)
     }
 
+    func testUpdateSelectedCapsThemeNameAndPersists() throws {
+        let harness = StudioTestHarness()
+        let model = try harness.makeModel()
+        let tooLong = String(repeating: "x", count: LightingTheme.maxNameLength + 25)
+        model.updateSelected { $0.name = tooLong }
+        XCTAssertEqual(model.selectedTheme?.name.count, LightingTheme.maxNameLength)
+        XCTAssertEqual(harness.savedLibrary(), model.library)
+    }
+
+    func testDuplicateAtMaxNameLengthKeepsCopySuffix() throws {
+        let harness = StudioTestHarness()
+        let model = try harness.makeModel()
+        model.updateSelected { $0.name = String(repeating: "y", count: LightingTheme.maxNameLength) }
+        model.duplicateSelected()
+        let name = try XCTUnwrap(model.selectedTheme?.name)
+        XCTAssertEqual(name.count, LightingTheme.maxNameLength)
+        XCTAssertTrue(name.hasSuffix(" Copy"))
+        XCTAssertEqual(harness.savedLibrary(), model.library)
+    }
+
     func testAddAndDuplicateStopAtThemeCap() throws {
         let harness = StudioTestHarness()
         let themes = (0..<ThemeLibrary.maxThemes).map { LightingTheme(name: "T\($0)") }

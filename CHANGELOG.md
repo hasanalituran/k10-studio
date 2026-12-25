@@ -12,6 +12,12 @@ All notable changes to this project are documented here. The format follows
   read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
   with more than 144 entries fails decode, so a huge or corrupt file cannot cause
   unbounded memory allocation.
+- Closed the deferred hardening items: `ThemeLibrary` encoding now refuses more than 150
+  themes (matching the loader), theme names are capped at 200 characters during editing
+  too and `Duplicate` always keeps its " Copy" suffix, standalone `BatteryHistorySample`
+  decoding clamps percent and `BatteryDrain.summary` returns a safe fallback instead of
+  trapping on non-finite estimates or huge hours, and UserDefaults JSON blobs (history/
+  alert policy) are decoded only up to 1 MiB.
 - Remaining input sanitisation: `themes.json` decode/encode caps the theme count at 150
   (worst-case library still fits the 1 MiB file cap; `ThemeStore.save` refuses > 150
   themes or > 1 MiB so the app never writes a file its loader rejects), `runs` length at
