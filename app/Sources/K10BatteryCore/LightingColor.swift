@@ -34,3 +34,23 @@ public struct LightingColor: Codable, Equatable, Hashable {
     public static let white = LightingColor(r: 255, g: 255, b: 255)
     public static let yellow = LightingColor(r: 255, g: 200, b: 0)
 }
+
+extension LightingColor {
+    /// JSON form is a single `RRGGBB` hex string.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let color = LightingColor(hex: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Invalid RGB hex colour: \(raw)"
+            )
+        }
+        self = color
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(hex)
+    }
+}

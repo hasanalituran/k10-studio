@@ -26,4 +26,22 @@ final class LightingColorTests: XCTestCase {
         let data = try JSONEncoder().encode(color)
         XCTAssertEqual(try JSONDecoder().decode(LightingColor.self, from: data), color)
     }
+
+    func testCodableEncodesHexString() throws {
+        let data = try JSONEncoder().encode(LightingColor(r: 0xFF, g: 0xC8, b: 0x00))
+        XCTAssertEqual(String(data: data, encoding: .utf8), "\"FFC800\"")
+    }
+
+    func testCodableDecodesHexVariants() throws {
+        for raw in ["\"FFC800\"", "\"ffc800\"", "\"#FFC800\"", "\"  ffc800  \""] {
+            let color = try JSONDecoder().decode(LightingColor.self, from: Data(raw.utf8))
+            XCTAssertEqual(color, .yellow, raw)
+        }
+    }
+
+    func testCodableRejectsInvalidHex() {
+        for raw in ["\"FFF\"", "\"GGGGGG\"", "\"\"", "123", "null"] {
+            XCTAssertThrowsError(try JSONDecoder().decode(LightingColor.self, from: Data(raw.utf8)), raw)
+        }
+    }
 }

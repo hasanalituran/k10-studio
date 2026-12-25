@@ -43,7 +43,7 @@ final class LightingThemeTests: XCTestCase {
     }
 
     func testDecodingShortPerKeyColoursPadsTo144() throws {
-        let json = #"{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Short","activeMode":"perKey","solid":{"color":{"r":0,"g":0,"b":0},"brightness":15},"perKey":{"colors":[{"r":255,"g":0,"b":0}],"brightness":15},"effect":{"value":1,"brightness":15,"speed":0,"direction":0}}"#
+        let json = #"{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Short","activeMode":"perKey","solid":{"color":"000000","brightness":15},"perKey":{"colors":["FF0000"],"brightness":15},"effect":{"value":1,"brightness":15,"speed":0,"direction":0}}"#
         let theme = try JSONDecoder().decode(LightingTheme.self, from: Data(json.utf8))
         XCTAssertEqual(theme.perKey.colors.count, 144)
         XCTAssertEqual(theme.perKey.colors[0].r, 255)
