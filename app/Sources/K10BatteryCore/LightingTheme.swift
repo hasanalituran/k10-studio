@@ -43,6 +43,13 @@ public struct PerKeyConfig: Codable, Equatable {
         return result
     }
 
+    /// On-disk colour payload: a first-seen palette plus run-length tokens
+    /// (`"<paletteIndex>:<count>"`) covering exactly 144 slots.
+    private struct PackedColors: Codable {
+        var palette: [LightingColor]
+        var runs: String
+    }
+
     private enum CodingKeys: String, CodingKey {
         case colors
         case brightness
@@ -50,15 +57,88 @@ public struct PerKeyConfig: Codable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let raw = try container.decode([LightingColor].self, forKey: .colors)
+        let packed = try container.decode(PackedColors.self, forKey: .colors)
         let brightness = try container.decode(UInt8.self, forKey: .brightness)
-        self.init(colors: raw, brightness: brightness)
+        let colors = try Self.unpack(packed, container: container)
+        self.init(colors: colors, brightness: brightness)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(colors, forKey: .colors)
+        try container.encode(Self.pack(colors), forKey: .colors)
         try container.encode(brightness, forKey: .brightness)
+    }
+
+    private static func pack(_ colors: [LightingColor]) -> PackedColors {
+        var palette: [LightingColor] = []
+        var paletteIndex: [LightingColor: Int] = [:]
+        var tokens: [String] = []
+        var currentColor: LightingColor?
+        var currentIndex = 0
+        var currentCount = 0
+
+        func flush() {
+            guard currentCount > 0 else { return }
+            tokens.append("\(currentIndex):\(currentCount)")
+        }
+
+        for color in colors {
+            if color == currentColor {
+                currentCount += 1
+            } else {
+                flush()
+                let index: Int
+                if let existing = paletteIndex[color] {
+                    index = existing
+                } else {
+                    index = palette.count
+                    palette.append(color)
+                    paletteIndex[color] = index
+                }
+                currentColor = color
+                currentIndex = index
+                currentCount = 1
+            }
+        }
+        flush()
+        return PackedColors(palette: palette, runs: tokens.joined(separator: " "))
+    }
+
+    private static func unpack(
+        _ packed: PackedColors,
+        container: KeyedDecodingContainer<CodingKeys>
+    ) throws -> [LightingColor] {
+        func corrupt(_ reason: String) -> DecodingError {
+            DecodingError.dataCorruptedError(forKey: .colors, in: container, debugDescription: reason)
+        }
+
+        let tokens = packed.runs.split(whereSeparator: { $0.isWhitespace })
+        guard !tokens.isEmpty else { throw corrupt("Empty colour runs") }
+
+        var colors: [LightingColor] = []
+        colors.reserveCapacity(slotCount)
+        for token in tokens {
+            let parts = token.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2,
+                  let index = decimal(parts[0]),
+                  let count = decimal(parts[1]),
+                  index < packed.palette.count,
+                  count >= 1,
+                  count <= slotCount - colors.count else {
+                throw corrupt("Invalid colour run '\(token)'")
+            }
+            colors.append(contentsOf: [LightingColor](repeating: packed.palette[index], count: count))
+        }
+        guard colors.count == slotCount else {
+            throw corrupt("Colour runs cover \(colors.count) slots, expected \(slotCount)")
+        }
+        return colors
+    }
+
+    /// Strict unsigned ASCII decimal (no sign, no whitespace).
+    private static func decimal(_ part: Substring) -> Int? {
+        guard !part.isEmpty, part.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return Int(part)
     }
 }
 
@@ -115,12 +195,43 @@ public struct LightingTheme: Codable, Equatable, Identifiable {
 }
 
 public struct ThemeLibrary: Codable, Equatable {
+    /// On-disk format marker. Version 2 = hex colours + packed per-key palette/runs;
+    /// older files are intentionally rejected (they fall back to starters).
+    public static let formatVersion = 2
+
     public var themes: [LightingTheme]
     public var selectedID: UUID?
 
     public init(themes: [LightingTheme] = [], selectedID: UUID? = nil) {
         self.themes = themes
         self.selectedID = selectedID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case format
+        case themes
+        case selectedID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let format = try container.decode(Int.self, forKey: .format)
+        guard format == Self.formatVersion else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .format,
+                in: container,
+                debugDescription: "Unsupported theme format \(format)"
+            )
+        }
+        self.themes = try container.decode([LightingTheme].self, forKey: .themes)
+        self.selectedID = try container.decodeIfPresent(UUID.self, forKey: .selectedID)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Self.formatVersion, forKey: .format)
+        try container.encode(themes, forKey: .themes)
+        try container.encodeIfPresent(selectedID, forKey: .selectedID)
     }
 
     public var selected: LightingTheme? {

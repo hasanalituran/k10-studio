@@ -46,4 +46,23 @@ final class ThemeStoreTests: XCTestCase {
         try store.save(ThemeLibrary.starters())
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.fileURL.path))
     }
+
+    func testSavedStarterFileIsCompactV2() throws {
+        let store = ThemeStore(directory: directory)
+        try store.save(ThemeLibrary.starters())
+        let data = try Data(contentsOf: store.fileURL)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["format"] as? Int, 2)
+        XCTAssertLessThan(data.count, 8_000)
+    }
+
+    func testLegacyV1FileFallsBackToStarters() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = ThemeStore(directory: directory)
+        let legacy = #"{"themes":[{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Old","activeMode":"solid","solid":{"color":"000000","brightness":15},"perKey":{"colors":["FF0000"],"brightness":15},"effect":{"value":1,"brightness":15,"speed":0,"direction":0}}]}"#
+        try Data(legacy.utf8).write(to: store.fileURL)
+        let library = store.load()
+        XCTAssertEqual(library.themes.map(\.name), ["Yellow", "Warm White", "Ocean", "Sunset", "Off"])
+        XCTAssertEqual(library.selected?.name, "Yellow")
+    }
 }
