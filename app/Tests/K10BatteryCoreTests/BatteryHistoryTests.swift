@@ -140,4 +140,17 @@ final class BatteryHistoryTests: XCTestCase {
         let restored = try JSONDecoder().decode(BatteryHistory.self, from: data)
         XCTAssertEqual(restored, history)
     }
+
+    func testDecodingClampsPercentSortsAndCapsSamples() throws {
+        let total = BatteryHistory.maxSamples + 50
+        let samples = (0..<total).map { index in
+            "{\"date\":\(Double(total - index)),\"percent\":\(index == 0 ? 999 : -7)}"
+        }.joined(separator: ",")
+        let history = try JSONDecoder().decode(BatteryHistory.self, from: Data("{\"samples\":[\(samples)]}".utf8))
+        XCTAssertEqual(history.samples.count, BatteryHistory.maxSamples)
+        XCTAssertEqual(history.samples.first?.date, Date(timeIntervalSinceReferenceDate: 51))
+        XCTAssertEqual(history.samples.last?.date, Date(timeIntervalSinceReferenceDate: Double(total)))
+        XCTAssertEqual(history.samples.first?.percent, 0)
+        XCTAssertEqual(history.samples.last?.percent, 100)
+    }
 }

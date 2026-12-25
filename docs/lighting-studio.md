@@ -98,8 +98,12 @@ value; the file itself is written by `JSONEncoder` with `.prettyPrinted, .sorted
   grid.
 - **Safety caps:** a file larger than 1 MiB (`ThemeStore.maxFileSize = 1_048_576`) is
   never read in full — the store reads at most the cap plus one byte and falls back to
-  starters; a per-key palette with more than 144 entries fails decode. Both keep a
-  corrupt or hostile file from causing oversized allocations.
+  starters; a per-key palette with more than 144 entries, a `runs` string longer than
+  2,048 characters, more than 2,000 themes, or a theme name longer than 200 characters
+  fails or is truncated on decode. Out-of-range scalars are clamped on decode/encode
+  (brightness/speed 0–15, direction 0–3) and unknown effect mode values are normalised
+  to Off (`0x80`), matching the protocol. Everything keeps a corrupt or hostile file
+  from causing oversized allocations or invalid editor state.
 
 For reference, the previous format stored 144 `{r,g,b}` objects per theme (~66 KB for
 five themes); v2 is a few KB and stays readable/hand-fixable.

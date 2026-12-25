@@ -148,8 +148,8 @@ is why automatic refresh is gated on the keyboard being awake.
 | `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`); JSON form is a single `"RRGGBB"` hex string. |
 | `EffectCatalog.swift` | HFD mode table — Static, 18 built-in effects (`0x01…0x13`) and Off (`0x80`) — with capability flags (colour, brightness, speed, direction). |
 | `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; key 62 has no LED, key 83 = slot 115. |
-| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots; v2 JSON packs colours as first-seen palette ≤ 144 entries + run-length `index:count` tokens covering exactly 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes (requires `"format": 2`; older files rejected). |
-| `ThemeStore.swift` | JSON load/save of the theme library (atomic write, pretty-printed v2, starters on missing/corrupt/legacy file; reads at most 1 MiB via `FileHandle`). |
+| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots; v2 JSON packs colours as first-seen palette ≤ 144 entries + run-length `index:count` tokens ≤ 2,048 chars covering exactly 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes (requires `"format": 2`; ≤ 2,000 themes; theme names ≤ 200 chars; older files rejected). Decode/encode clamp brightness/speed/direction and normalise unknown effect values to Off. |
+| `ThemeStore.swift` | JSON load/save of the theme library (atomic write, pretty-printed v2, starters on missing/corrupt/legacy/oversized file; reads at most 1 MiB via `FileHandle`). |
 | `ThemeGenerators.swift` | Per-key helpers: fill, horizontal/vertical gradient, deterministic randomise, paint key, brightness/speed/direction clamping. |
 | `HFDProtocol.swift` | Packet builder: customisation on/off → start effect page → 5 effect-page packets → 3 empty → 9 colour blocks → selected page → end → start effect. |
 

@@ -11,10 +11,18 @@ extension LightingColor {
 
     init(_ color: Color) {
         let nsColor = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.black
+        // Clamp before converting to UInt8: extended-sRGB picker values can leave 0…1,
+        // and non-finite components would trap in Int conversion.
+        func channel(_ value: CGFloat) -> UInt8 {
+            guard value.isFinite else { return 0 }
+            let scaled = (Double(value) * 255).rounded()
+            guard scaled.isFinite else { return 0 }
+            return UInt8(min(255, max(0, scaled)))
+        }
         self.init(
-            r: UInt8(min(255, max(0, Int((nsColor.redComponent * 255).rounded())))),
-            g: UInt8(min(255, max(0, Int((nsColor.greenComponent * 255).rounded())))),
-            b: UInt8(min(255, max(0, Int((nsColor.blueComponent * 255).rounded()))))
+            r: channel(nsColor.redComponent),
+            g: channel(nsColor.greenComponent),
+            b: channel(nsColor.blueComponent)
         )
     }
 }
@@ -436,9 +444,16 @@ private struct KeyboardMapView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        let column = Int(value.location.x / (cellWidth + spacing))
-                        let row = Int(value.location.y / (cellHeight + spacing))
-                        guard row >= 0, row < rows, column >= 0, column < columns,
+                        let x = value.location.x
+                        let y = value.location.y
+                        let stepX = cellWidth + spacing
+                        let stepY = cellHeight + spacing
+                        guard stepX.isFinite, stepY.isFinite, stepX > 0, stepY > 0,
+                              x.isFinite, y.isFinite, x >= 0, y >= 0,
+                              x < CGFloat(columns) * stepX, y < CGFloat(rows) * stepY else { return }
+                        let column = Int(x / stepX)
+                        let row = Int(y / stepY)
+                        guard column < columns, row < rows,
                               let keyIndex = K10Layout.grid[row][column] else { return }
                         model.paint(keyIndex: keyIndex)
                     }

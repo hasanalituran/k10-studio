@@ -26,6 +26,19 @@ public struct BatteryHistory: Equatable, Codable {
         prune(now: self.samples.last?.date ?? Date(timeIntervalSince1970: 0))
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case samples
+    }
+
+    /// Persisted history is sanitised on decode: percents clamped to 0…100, samples
+    /// sorted by date and capped/pruned by the normal initialiser.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = try container.decode([BatteryHistorySample].self, forKey: .samples)
+        let sanitized = raw.map { BatteryHistorySample(date: $0.date, percent: $0.percent) }
+        self.init(samples: sanitized)
+    }
+
     public mutating func record(percent: Int, at date: Date) {
         let value = min(100, max(0, percent))
         if let last = samples.last,
@@ -122,7 +135,7 @@ public enum BatteryDrain {
         guard recent.count >= 2, let first = recent.first, let last = recent.last else { return nil }
         let span = last.date.timeIntervalSince(first.date)
         guard span >= minimumSpan else { return nil }
-        let drop = Double(first.percent - last.percent)
+        let drop = Double(first.percent) - Double(last.percent)
         guard drop > 0 else { return nil }
         let perHour = drop / (span / 3600)
         guard perHour > 0 else { return nil }

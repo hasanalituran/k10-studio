@@ -170,6 +170,67 @@ final class LightingThemeTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(ThemeLibrary.self, from: Data(legacy.utf8)))
     }
 
+    func testThemeCountIsCapped() throws {
+        let atCap = (0..<ThemeLibrary.maxThemes).map { LightingTheme(name: "T\($0)") }
+        let atCapData = try JSONEncoder().encode(ThemeLibrary(themes: atCap))
+        XCTAssertEqual(try JSONDecoder().decode(ThemeLibrary.self, from: atCapData).themes.count, ThemeLibrary.maxThemes)
+
+        let over = atCap + [LightingTheme(name: "One too many")]
+        let overData = try JSONEncoder().encode(ThemeLibrary(themes: over))
+        XCTAssertThrowsError(try JSONDecoder().decode(ThemeLibrary.self, from: overData))
+    }
+
+    func testOverlongRunsStringIsRejected() throws {
+        let pad = String(repeating: " ", count: PerKeyConfig.maxRunsLength)
+        let payload = "{\"brightness\":15,\"colors\":{\"palette\":[\"000000\"],\"runs\":\"0:144\(pad)\"}}"
+        XCTAssertThrowsError(try JSONDecoder().decode(PerKeyConfig.self, from: Data(payload.utf8)))
+
+        // A legitimate 144-run payload (max possible token count) stays accepted.
+        let palette = (0..<144).map { String(format: "\"%06X\"", $0) }.joined(separator: ",")
+        let tokens = (0..<144).map { "\($0):1" }.joined(separator: " ")
+        let maximal = "{\"brightness\":15,\"colors\":{\"palette\":[\(palette)],\"runs\":\"\(tokens)\"}}"
+        let config = try JSONDecoder().decode(PerKeyConfig.self, from: Data(maximal.utf8))
+        XCTAssertEqual(config.colors, (0..<144).map { LightingColor(hex: String(format: "%06X", $0)) })
+    }
+
+    func testDecodingClampsThemeScalarsAndUnknownEffect() throws {
+        let json = #"{"format":2,"selectedID":null,"themes":[{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Wild","activeMode":"effect","solid":{"color":"FFC800","brightness":250},"perKey":{"colors":{"palette":["000000"],"runs":"0:144"},"brightness":200},"effect":{"value":254,"color":"FFFFFF","brightness":250,"speed":200,"direction":99}}]}"#
+        let library = try JSONDecoder().decode(ThemeLibrary.self, from: Data(json.utf8))
+        let theme = try XCTUnwrap(library.themes.first)
+        XCTAssertEqual(theme.solid.brightness, 15)
+        XCTAssertEqual(theme.perKey.brightness, 15)
+        XCTAssertEqual(theme.effect.value, EffectCatalog.offValue)
+        XCTAssertEqual(theme.effect.color, .white)
+        XCTAssertEqual(theme.effect.brightness, 15)
+        XCTAssertEqual(theme.effect.speed, 15)
+        XCTAssertEqual(theme.effect.direction, 3)
+    }
+
+    func testEncodingCanonicalisesOutOfRangeThemeScalars() throws {
+        let theme = LightingTheme(
+            name: "Wild",
+            activeMode: .effect,
+            solid: SolidConfig(color: .yellow, brightness: 250),
+            perKey: PerKeyConfig(colors: [], brightness: 200),
+            effect: BuiltInEffect(value: 0xFE, color: .white, brightness: 250, speed: 200, direction: 99)
+        )
+        let roundTripped = try JSONDecoder().decode(LightingTheme.self, from: JSONEncoder().encode(theme))
+        XCTAssertEqual(roundTripped.solid.brightness, 15)
+        XCTAssertEqual(roundTripped.perKey.brightness, 15)
+        XCTAssertEqual(roundTripped.effect.value, EffectCatalog.offValue)
+        XCTAssertEqual(roundTripped.effect.brightness, 15)
+        XCTAssertEqual(roundTripped.effect.speed, 15)
+        XCTAssertEqual(roundTripped.effect.direction, 3)
+    }
+
+    func testThemeNameIsTruncatedToMaxLength() throws {
+        let long = String(repeating: "a", count: LightingTheme.maxNameLength + 50)
+        let theme = LightingTheme(name: long)
+        let decoded = try JSONDecoder().decode(LightingTheme.self, from: JSONEncoder().encode(theme))
+        XCTAssertEqual(decoded.name.count, LightingTheme.maxNameLength)
+        XCTAssertEqual(decoded.name, String(repeating: "a", count: LightingTheme.maxNameLength))
+    }
+
     func testEffectResolvedColorDefaultsToBlack() {
         XCTAssertEqual(BuiltInEffect(value: 0x07, color: nil).resolvedColor, .black)
         XCTAssertEqual(BuiltInEffect(value: 0x07, color: .white).resolvedColor, .white)

@@ -22,10 +22,31 @@ public struct SolidConfig: Codable, Equatable {
         self.color = color
         self.brightness = brightness
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case color
+        case brightness
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let color = try container.decode(LightingColor.self, forKey: .color)
+        let brightness = try container.decode(UInt8.self, forKey: .brightness)
+        self.init(color: color, brightness: ThemeGenerators.clampedBrightness(Int(brightness)))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(color, forKey: .color)
+        try container.encode(ThemeGenerators.clampedBrightness(Int(brightness)), forKey: .brightness)
+    }
 }
 
 public struct PerKeyConfig: Codable, Equatable {
     public static let slotCount = 144
+    /// Hard cap on the `runs` string length before splitting (the longest valid
+    /// 144-token run list is ~900 characters).
+    public static let maxRunsLength = 2_048
 
     public var colors: [LightingColor]
     public var brightness: UInt8
@@ -60,7 +81,7 @@ public struct PerKeyConfig: Codable, Equatable {
         let packed = try container.decode(PackedColors.self, forKey: .colors)
         let brightness = try container.decode(UInt8.self, forKey: .brightness)
         let colors = try Self.unpack(packed, container: container)
-        self.init(colors: colors, brightness: brightness)
+        self.init(colors: colors, brightness: ThemeGenerators.clampedBrightness(Int(brightness)))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -68,7 +89,7 @@ public struct PerKeyConfig: Codable, Equatable {
         // `colors` is a public var: normalise so the encoder never emits a payload its
         // own decoder would reject (must cover exactly 144 slots).
         try container.encode(Self.pack(Self.normalized(colors)), forKey: .colors)
-        try container.encode(brightness, forKey: .brightness)
+        try container.encode(ThemeGenerators.clampedBrightness(Int(brightness)), forKey: .brightness)
     }
 
     private static func pack(_ colors: [LightingColor]) -> PackedColors {
@@ -116,6 +137,9 @@ public struct PerKeyConfig: Codable, Equatable {
 
         guard packed.palette.count <= slotCount else {
             throw corrupt("Palette has \(packed.palette.count) entries, maximum is \(slotCount)")
+        }
+        guard packed.runs.count <= maxRunsLength else {
+            throw corrupt("Colour runs string exceeds \(maxRunsLength) characters")
         }
         let tokens = packed.runs.split(whereSeparator: { $0.isWhitespace })
         guard !tokens.isEmpty else { throw corrupt("Empty colour runs") }
@@ -172,9 +196,51 @@ public struct BuiltInEffect: Codable, Equatable {
     public var resolvedColor: LightingColor {
         color ?? .black
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case value
+        case color
+        case brightness
+        case speed
+        case direction
+    }
+
+    /// Unknown mode values are treated as Off everywhere (matches `HFDProtocol`).
+    private static func canonicalValue(_ value: UInt8) -> UInt8 {
+        EffectCatalog.definition(for: value) != nil ? value : EffectCatalog.offValue
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let value = try container.decode(UInt8.self, forKey: .value)
+        let color = try container.decodeIfPresent(LightingColor.self, forKey: .color)
+        let brightness = try container.decode(UInt8.self, forKey: .brightness)
+        let speed = try container.decode(UInt8.self, forKey: .speed)
+        let direction = try container.decode(UInt8.self, forKey: .direction)
+        self.init(
+            value: Self.canonicalValue(value),
+            color: color,
+            brightness: ThemeGenerators.clampedBrightness(Int(brightness)),
+            speed: ThemeGenerators.clampedSpeed(Int(speed)),
+            direction: ThemeGenerators.clampedDirection(Int(direction))
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Self.canonicalValue(value), forKey: .value)
+        try container.encodeIfPresent(color, forKey: .color)
+        try container.encode(ThemeGenerators.clampedBrightness(Int(brightness)), forKey: .brightness)
+        try container.encode(ThemeGenerators.clampedSpeed(Int(speed)), forKey: .speed)
+        try container.encode(ThemeGenerators.clampedDirection(Int(direction)), forKey: .direction)
+    }
 }
 
 public struct LightingTheme: Codable, Equatable, Identifiable {
+    /// Longest theme name kept on disk/decoded (hand-edited files cannot make the
+    /// sidebar/text fields render unbounded strings).
+    public static let maxNameLength = 200
+
     public var id: UUID
     public var name: String
     public var activeMode: ThemeModeKind
@@ -197,12 +263,55 @@ public struct LightingTheme: Codable, Equatable, Identifiable {
         self.perKey = perKey
         self.effect = effect
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case activeMode
+        case solid
+        case perKey
+        case effect
+    }
+
+    private static func cappedName(_ name: String) -> String {
+        String(name.prefix(maxNameLength))
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(UUID.self, forKey: .id)
+        let name = try container.decode(String.self, forKey: .name)
+        let activeMode = try container.decode(ThemeModeKind.self, forKey: .activeMode)
+        let solid = try container.decode(SolidConfig.self, forKey: .solid)
+        let perKey = try container.decode(PerKeyConfig.self, forKey: .perKey)
+        let effect = try container.decode(BuiltInEffect.self, forKey: .effect)
+        self.init(
+            id: id,
+            name: Self.cappedName(name),
+            activeMode: activeMode,
+            solid: solid,
+            perKey: perKey,
+            effect: effect
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(Self.cappedName(name), forKey: .name)
+        try container.encode(activeMode, forKey: .activeMode)
+        try container.encode(solid, forKey: .solid)
+        try container.encode(perKey, forKey: .perKey)
+        try container.encode(effect, forKey: .effect)
+    }
 }
 
 public struct ThemeLibrary: Codable, Equatable {
     /// On-disk format marker. Version 2 = hex colours + packed per-key palette/runs;
     /// older files are intentionally rejected (they fall back to starters).
     public static let formatVersion = 2
+    /// Hard cap on themes per library so a huge file cannot build an unbounded list/UI.
+    public static let maxThemes = 2_000
 
     public var themes: [LightingTheme]
     public var selectedID: UUID?
@@ -228,7 +337,15 @@ public struct ThemeLibrary: Codable, Equatable {
                 debugDescription: "Unsupported theme format \(format)"
             )
         }
-        self.themes = try container.decode([LightingTheme].self, forKey: .themes)
+        let themes = try container.decode([LightingTheme].self, forKey: .themes)
+        guard themes.count <= Self.maxThemes else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .themes,
+                in: container,
+                debugDescription: "Too many themes (\(themes.count)), maximum is \(Self.maxThemes)"
+            )
+        }
+        self.themes = themes
         self.selectedID = try container.decodeIfPresent(UUID.self, forKey: .selectedID)
     }
 

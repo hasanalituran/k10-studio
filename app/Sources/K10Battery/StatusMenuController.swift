@@ -90,7 +90,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             button.attributedTitle = NSAttributedString(string: "")
             button.contentTintColor = nil
         }
-        button.toolTip = context.tooltip
+        // Never set `button.toolTip`: on macOS 27.x AppKit can orphan a status-item tooltip
+        // window on screen (it sticks mid-screen after the menu closes, especially when the
+        // tooltip text changes while the menu is open). Keep the same detail for VoiceOver
+        // via accessibility help; the full status is in the menu.
+        button.setAccessibilityHelp(context.tooltip)
     }
 
     func menuWillOpen(_ menu: NSMenu) {

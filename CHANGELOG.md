@@ -12,6 +12,16 @@ All notable changes to this project are documented here. The format follows
   read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
   with more than 144 entries fails decode, so a huge or corrupt file cannot cause
   unbounded memory allocation.
+- Remaining input sanitisation: `themes.json` decode also caps the theme count (2,000),
+  `runs` string length (2,048 chars) and theme names (200 chars), clamps
+  brightness/speed/direction on decode/encode and normalises unknown effect values to
+  Off; persisted battery history is percent-clamped, date-sorted and capped on decode;
+  the studio colour conversion and keyboard-map drag gesture guard non-finite/out-of-range
+  values (no `Double`→`Int` traps).
+- Stuck floating tooltip after closing the menu: stopped setting
+  `NSStatusItem.button.toolTip` (macOS 27.x can orphan that tooltip window on screen,
+  especially when the text changes while the menu is open). The same detail remains
+  available to VoiceOver as accessibility help; the menu itself shows the full status.
 - Any refresh (including manual Refresh Now) now consumes the current idle period, so a
   manual refresh while already idle cannot be followed immediately by a second idle
   refresh.
