@@ -98,12 +98,15 @@ value; the file itself is written by `JSONEncoder` with `.prettyPrinted, .sorted
   grid.
 - **Safety caps:** a file larger than 1 MiB (`ThemeStore.maxFileSize = 1_048_576`) is
   never read in full — the store reads at most the cap plus one byte and falls back to
-  starters; a per-key palette with more than 144 entries, a `runs` string longer than
-  2,048 characters, more than 2,000 themes, or a theme name longer than 200 characters
-  fails or is truncated on decode. Out-of-range scalars are clamped on decode/encode
-  (brightness/speed 0–15, direction 0–3) and unknown effect mode values are normalised
-  to Off (`0x80`), matching the protocol. Everything keeps a corrupt or hostile file
-  from causing oversized allocations or invalid editor state.
+  starters. Decoding rejects (→ starters): a wrong/missing `format`, more than 150
+  themes (`ThemeLibrary.maxThemes`, chosen so a worst-case library still fits 1 MiB), a
+  palette over 144 entries, a `runs` string over 2,048 characters, or runs that do not
+  cover exactly 144 slots. Theme names longer than 200 characters are truncated on
+  decode and encode. Integer scalars are clamped on decode and encode (brightness/speed
+  0–15, direction 0–3 — including negative or >255 hand edits); unknown effect values
+  become Off (`0x80`), matching the protocol. `ThemeStore.save` refuses a library over
+  150 themes or whose encoded JSON exceeds 1 MiB, so the app can never write a file its
+  own loader would reject.
 
 For reference, the previous format stored 144 `{r,g,b}` objects per theme (~66 KB for
 five themes); v2 is a few KB and stays readable/hand-fixable.

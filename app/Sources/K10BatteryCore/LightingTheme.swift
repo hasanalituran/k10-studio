@@ -31,8 +31,10 @@ public struct SolidConfig: Codable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let color = try container.decode(LightingColor.self, forKey: .color)
-        let brightness = try container.decode(UInt8.self, forKey: .brightness)
-        self.init(color: color, brightness: ThemeGenerators.clampedBrightness(Int(brightness)))
+        // Decode as Int so negative or >255 hand edits clamp instead of failing the
+        // whole library (which would fall back to starters).
+        let brightness = try container.decode(Int.self, forKey: .brightness)
+        self.init(color: color, brightness: ThemeGenerators.clampedBrightness(brightness))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -79,9 +81,9 @@ public struct PerKeyConfig: Codable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let packed = try container.decode(PackedColors.self, forKey: .colors)
-        let brightness = try container.decode(UInt8.self, forKey: .brightness)
+        let brightness = try container.decode(Int.self, forKey: .brightness)
         let colors = try Self.unpack(packed, container: container)
-        self.init(colors: colors, brightness: ThemeGenerators.clampedBrightness(Int(brightness)))
+        self.init(colors: colors, brightness: ThemeGenerators.clampedBrightness(brightness))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -205,30 +207,33 @@ public struct BuiltInEffect: Codable, Equatable {
         case direction
     }
 
-    /// Unknown mode values are treated as Off everywhere (matches `HFDProtocol`).
-    private static func canonicalValue(_ value: UInt8) -> UInt8 {
-        EffectCatalog.definition(for: value) != nil ? value : EffectCatalog.offValue
+    /// Unknown or out-of-UInt8 mode values are treated as Off everywhere (matches `HFDProtocol`).
+    private static func canonicalValue(_ value: Int) -> UInt8 {
+        guard let byte = UInt8(exactly: value), EffectCatalog.definition(for: byte) != nil else {
+            return EffectCatalog.offValue
+        }
+        return byte
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let value = try container.decode(UInt8.self, forKey: .value)
+        let value = try container.decode(Int.self, forKey: .value)
         let color = try container.decodeIfPresent(LightingColor.self, forKey: .color)
-        let brightness = try container.decode(UInt8.self, forKey: .brightness)
-        let speed = try container.decode(UInt8.self, forKey: .speed)
-        let direction = try container.decode(UInt8.self, forKey: .direction)
+        let brightness = try container.decode(Int.self, forKey: .brightness)
+        let speed = try container.decode(Int.self, forKey: .speed)
+        let direction = try container.decode(Int.self, forKey: .direction)
         self.init(
             value: Self.canonicalValue(value),
             color: color,
-            brightness: ThemeGenerators.clampedBrightness(Int(brightness)),
-            speed: ThemeGenerators.clampedSpeed(Int(speed)),
-            direction: ThemeGenerators.clampedDirection(Int(direction))
+            brightness: ThemeGenerators.clampedBrightness(brightness),
+            speed: ThemeGenerators.clampedSpeed(speed),
+            direction: ThemeGenerators.clampedDirection(direction)
         )
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(Self.canonicalValue(value), forKey: .value)
+        try container.encode(Self.canonicalValue(Int(value)), forKey: .value)
         try container.encodeIfPresent(color, forKey: .color)
         try container.encode(ThemeGenerators.clampedBrightness(Int(brightness)), forKey: .brightness)
         try container.encode(ThemeGenerators.clampedSpeed(Int(speed)), forKey: .speed)
@@ -310,8 +315,10 @@ public struct ThemeLibrary: Codable, Equatable {
     /// On-disk format marker. Version 2 = hex colours + packed per-key palette/runs;
     /// older files are intentionally rejected (they fall back to starters).
     public static let formatVersion = 2
-    /// Hard cap on themes per library so a huge file cannot build an unbounded list/UI.
-    public static let maxThemes = 2_000
+    /// Hard cap on themes per library so a huge file cannot build an unbounded list/UI,
+    /// and chosen so a worst-case library (144-colour gradients, max-length names)
+    /// still encodes within `ThemeStore.maxFileSize`.
+    public static let maxThemes = 150
 
     public var themes: [LightingTheme]
     public var selectedID: UUID?

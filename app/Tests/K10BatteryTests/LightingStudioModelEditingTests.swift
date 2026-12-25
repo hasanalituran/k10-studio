@@ -136,6 +136,29 @@ final class LightingStudioModelEditingTests: XCTestCase {
         XCTAssertEqual(harness.savedLibrary(), model.library)
     }
 
+    func testAddAndDuplicateStopAtThemeCap() throws {
+        let harness = StudioTestHarness()
+        let themes = (0..<ThemeLibrary.maxThemes).map { LightingTheme(name: "T\($0)") }
+        let seed = ThemeLibrary(themes: themes, selectedID: themes.last?.id)
+        let model = try harness.makeModel(seed: seed)
+        XCTAssertEqual(model.library.themes.count, ThemeLibrary.maxThemes)
+        let selected = model.library.selectedID
+
+        model.addTheme()
+        XCTAssertEqual(model.library.themes.count, ThemeLibrary.maxThemes)
+        XCTAssertEqual(model.library.selectedID, selected)
+        model.duplicateSelected()
+        XCTAssertEqual(model.library.themes.count, ThemeLibrary.maxThemes)
+        XCTAssertEqual(model.library.selectedID, selected)
+
+        model.deleteSelected()
+        XCTAssertEqual(model.library.themes.count, ThemeLibrary.maxThemes - 1)
+        model.addTheme()
+        XCTAssertEqual(model.library.themes.count, ThemeLibrary.maxThemes)
+        XCTAssertEqual(model.selectedTheme?.name, "New Theme")
+        XCTAssertEqual(harness.savedLibrary(), model.library)
+    }
+
     func testCorruptOrLegacyFileLoadsStarters() throws {
         let expected = ["Yellow", "Warm White", "Ocean", "Sunset", "Off"]
 

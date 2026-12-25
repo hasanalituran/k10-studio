@@ -42,11 +42,24 @@ public struct ThemeStore {
         return data
     }
 
+    public enum SaveError: Error, Equatable {
+        case tooManyThemes(Int)
+        case fileTooLarge(Int)
+    }
+
+    /// Refuses to write anything `load()` would reject: more than
+    /// `ThemeLibrary.maxThemes` themes or more than `maxFileSize` encoded bytes.
     public func save(_ library: ThemeLibrary) throws {
+        guard library.themes.count <= ThemeLibrary.maxThemes else {
+            throw SaveError.tooManyThemes(library.themes.count)
+        }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(library)
+        guard data.count <= Self.maxFileSize else {
+            throw SaveError.fileTooLarge(data.count)
+        }
         try data.write(to: fileURL, options: .atomic)
     }
 }

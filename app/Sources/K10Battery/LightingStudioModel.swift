@@ -77,6 +77,7 @@ final class LightingStudioModel: ObservableObject {
     }
 
     func addTheme() {
+        guard library.themes.count < ThemeLibrary.maxThemes else { return }
         let theme = LightingTheme(name: "New Theme")
         library.themes.append(theme)
         library.selectedID = theme.id
@@ -84,7 +85,7 @@ final class LightingStudioModel: ObservableObject {
     }
 
     func duplicateSelected() {
-        guard var copy = selectedTheme else { return }
+        guard library.themes.count < ThemeLibrary.maxThemes, var copy = selectedTheme else { return }
         copy.id = UUID()
         copy.name += " Copy"
         library.themes.append(copy)

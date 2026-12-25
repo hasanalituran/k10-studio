@@ -88,7 +88,9 @@ struct LightingStudioView: View {
             Divider()
             HStack(spacing: 6) {
                 Button("New") { model.addTheme() }
+                    .disabled(model.library.themes.count >= ThemeLibrary.maxThemes)
                 Button("Duplicate") { model.duplicateSelected() }
+                    .disabled(model.library.themes.count >= ThemeLibrary.maxThemes)
                 Button("Delete") { confirmDelete = true }
                     .disabled(model.library.themes.count <= 1)
             }

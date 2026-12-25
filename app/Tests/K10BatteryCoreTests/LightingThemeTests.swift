@@ -193,20 +193,24 @@ final class LightingThemeTests: XCTestCase {
         XCTAssertEqual(config.colors, (0..<144).map { LightingColor(hex: String(format: "%06X", $0)) })
     }
 
-    func testDecodingClampsThemeScalarsAndUnknownEffect() throws {
-        let json = #"{"format":2,"selectedID":null,"themes":[{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Wild","activeMode":"effect","solid":{"color":"FFC800","brightness":250},"perKey":{"colors":{"palette":["000000"],"runs":"0:144"},"brightness":200},"effect":{"value":254,"color":"FFFFFF","brightness":250,"speed":200,"direction":99}}]}"#
+    func testDecodingClampsOutOfRangeScalarsAndUnknownEffect() throws {
+        let json = #"{"format":2,"selectedID":null,"themes":[{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Wild","activeMode":"effect","solid":{"color":"FFC800","brightness":300},"perKey":{"colors":{"palette":["000000"],"runs":"0:144"},"brightness":-1},"effect":{"value":300,"color":"FFFFFF","brightness":300,"speed":-1,"direction":99}}]}"#
         let library = try JSONDecoder().decode(ThemeLibrary.self, from: Data(json.utf8))
         let theme = try XCTUnwrap(library.themes.first)
         XCTAssertEqual(theme.solid.brightness, 15)
-        XCTAssertEqual(theme.perKey.brightness, 15)
+        XCTAssertEqual(theme.perKey.brightness, 0)
         XCTAssertEqual(theme.effect.value, EffectCatalog.offValue)
         XCTAssertEqual(theme.effect.color, .white)
         XCTAssertEqual(theme.effect.brightness, 15)
-        XCTAssertEqual(theme.effect.speed, 15)
+        XCTAssertEqual(theme.effect.speed, 0)
         XCTAssertEqual(theme.effect.direction, 3)
+
+        // An unknown effect inside the UInt8 range also normalises to Off.
+        let unknown = #"{"value":254,"brightness":15,"speed":0,"direction":0}"#
+        XCTAssertEqual(try JSONDecoder().decode(BuiltInEffect.self, from: Data(unknown.utf8)).value, EffectCatalog.offValue)
     }
 
-    func testEncodingCanonicalisesOutOfRangeThemeScalars() throws {
+    func testEncodingClampsOutOfRangeScalarsInRawJSON() throws {
         let theme = LightingTheme(
             name: "Wild",
             activeMode: .effect,
@@ -214,21 +218,29 @@ final class LightingThemeTests: XCTestCase {
             perKey: PerKeyConfig(colors: [], brightness: 200),
             effect: BuiltInEffect(value: 0xFE, color: .white, brightness: 250, speed: 200, direction: 99)
         )
-        let roundTripped = try JSONDecoder().decode(LightingTheme.self, from: JSONEncoder().encode(theme))
-        XCTAssertEqual(roundTripped.solid.brightness, 15)
-        XCTAssertEqual(roundTripped.perKey.brightness, 15)
-        XCTAssertEqual(roundTripped.effect.value, EffectCatalog.offValue)
-        XCTAssertEqual(roundTripped.effect.brightness, 15)
-        XCTAssertEqual(roundTripped.effect.speed, 15)
-        XCTAssertEqual(roundTripped.effect.direction, 3)
+        let data = try JSONEncoder().encode(theme)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let solid = try XCTUnwrap(object["solid"] as? [String: Any])
+        XCTAssertEqual(solid["brightness"] as? Int, 15)
+        let perKey = try XCTUnwrap(object["perKey"] as? [String: Any])
+        XCTAssertEqual(perKey["brightness"] as? Int, 15)
+        let effect = try XCTUnwrap(object["effect"] as? [String: Any])
+        XCTAssertEqual(effect["value"] as? Int, Int(EffectCatalog.offValue))
+        XCTAssertEqual(effect["brightness"] as? Int, 15)
+        XCTAssertEqual(effect["speed"] as? Int, 15)
+        XCTAssertEqual(effect["direction"] as? Int, 3)
     }
 
-    func testThemeNameIsTruncatedToMaxLength() throws {
+    func testThemeNameIsTruncatedWhenDecodingAndEncoding() throws {
         let long = String(repeating: "a", count: LightingTheme.maxNameLength + 50)
-        let theme = LightingTheme(name: long)
-        let decoded = try JSONDecoder().decode(LightingTheme.self, from: JSONEncoder().encode(theme))
+        let raw = #"{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"\#(long)","activeMode":"solid","solid":{"color":"000000","brightness":15},"perKey":{"colors":{"palette":["000000"],"runs":"0:144"},"brightness":15},"effect":{"value":1,"brightness":15,"speed":0,"direction":0}}"#
+        let decoded = try JSONDecoder().decode(LightingTheme.self, from: Data(raw.utf8))
         XCTAssertEqual(decoded.name.count, LightingTheme.maxNameLength)
         XCTAssertEqual(decoded.name, String(repeating: "a", count: LightingTheme.maxNameLength))
+
+        let encoded = try JSONEncoder().encode(LightingTheme(name: long))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual((object["name"] as? String)?.count, LightingTheme.maxNameLength)
     }
 
     func testEffectResolvedColorDefaultsToBlack() {

@@ -89,4 +89,35 @@ final class ThemeStoreTests: XCTestCase {
         try Data(bad.utf8).write(to: store.fileURL)
         XCTAssertEqual(store.load().themes.map(\.name), ["Yellow", "Warm White", "Ocean", "Sunset", "Off"])
     }
+
+    func testWorstCaseLibraryAtThemeCapFitsAndReloads() throws {
+        let worstCase = LightingTheme(
+            name: String(repeating: "\u{0001}", count: LightingTheme.maxNameLength),
+            activeMode: .effect,
+            solid: SolidConfig(color: .white, brightness: 15),
+            perKey: PerKeyConfig(
+                colors: (0..<144).map { index in
+                    LightingColor(r: UInt8(index), g: UInt8(143 - index), b: UInt8((index * 7) & 0xFF))
+                },
+                brightness: 15
+            ),
+            effect: BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 15, direction: 3)
+        )
+        let library = ThemeLibrary(
+            themes: [LightingTheme](repeating: worstCase, count: ThemeLibrary.maxThemes),
+            selectedID: worstCase.id
+        )
+        let store = ThemeStore(directory: directory)
+        try store.save(library)
+        let data = try Data(contentsOf: store.fileURL)
+        XCTAssertLessThanOrEqual(data.count, ThemeStore.maxFileSize)
+        XCTAssertEqual(store.load(), library)
+    }
+
+    func testSaveRejectsLibraryOverThemeCap() throws {
+        let themes = (0..<(ThemeLibrary.maxThemes + 1)).map { LightingTheme(name: "T\($0)") }
+        let store = ThemeStore(directory: directory)
+        XCTAssertThrowsError(try store.save(ThemeLibrary(themes: themes)))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
+    }
 }
