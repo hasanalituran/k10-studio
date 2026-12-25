@@ -15,8 +15,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Lighting Studio** window (menu **Lighting Studio…**, ⌘L): build colour themes
-  (Solid, Per-key custom with palette/fill/gradient/randomise/reset, and the 18 built-in
-  HFD effects + Off with per-mode brightness/speed/direction/colour controls) and push
+  (Solid, Per-key custom with palette/fill/gradient/randomise/reset, and the HFD mode
+  table — Static, 18 built-in effects and Off — with per-mode
+  brightness/speed/direction/colour controls) and push
   them to the keyboard over USB cable mode using the Keychron HFD feature-report
   protocol. Themes (all three mode configs + active mode) auto-save to
   `~/Library/Application Support/K10Battery/themes.json` with five starter themes
@@ -25,8 +26,8 @@ All notable changes to this project are documented here. The format follows
   flashing; lighting writes are HFD lighting commands only. Verified live on K10-J1:
   static yellow, orange Breathing effect, Esc-red per-key custom, studio apply and
   persistence. Protocol reference: `docs/lighting-studio.md`.
-- Core lighting modules: `LightingColor` (hex parsing), `EffectCatalog` (19 HFD modes
-  with capabilities), `K10Layout` (6 × 22 key matrix, 104 keys, LED slot mapping from
+- Core lighting modules: `LightingColor` (hex parsing), `EffectCatalog` (Static + 18
+  built-in effects + Off with capabilities), `K10Layout` (6 × 22 key matrix, 104 keys, LED slot mapping from
   OpenRGB MR !1447), `LightingTheme`/`ThemeLibrary`/`ThemeStore`, `ThemeGenerators`
   (fill, gradient, deterministic randomise, clamping) and `HFDProtocol` (22 × 64-byte
   packet builder with golden static-yellow test). App layer: `HFDSession`,

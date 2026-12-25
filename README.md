@@ -112,8 +112,9 @@ Open **Lighting Studio…** from the menu (⌘L):
   brush colour, palette swatches and erase; **Fill**, two-colour **Gradient**
   (horizontal/vertical), **Randomise** from the palette and **Reset**; brightness 0–15.
   The right-Windows key has no controllable LED and is shown neutral.
-- **Effect:** the 18 built-in HFD effects + **Off** with only the controls each mode
-  supports: colour, brightness (0–15), speed (0–15), direction (L→R / R→L / D→U / U→D).
+- **Effect:** Static, the 18 built-in HFD effects and **Off**, with only the controls
+  each mode supports: colour, brightness (0–15), speed (0–15), direction
+  (L→R / R→L / D→U / U→D).
 - **Apply to Keyboard:** writes the active mode of the selected theme (one write at a
   time), shows "Applied ✓" or the error, and is disabled unless the USB HFD interface is
   present. A theme keeps all three mode configurations, so switching Solid ↔ Per-key ↔

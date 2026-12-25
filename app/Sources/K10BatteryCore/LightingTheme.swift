@@ -82,6 +82,11 @@ public struct BuiltInEffect: Codable, Equatable {
         self.speed = speed
         self.direction = direction
     }
+
+    /// Concrete colour used on the wire and shown in the editor: a missing colour is black.
+    public var resolvedColor: LightingColor {
+        color ?? .black
+    }
 }
 
 public struct LightingTheme: Codable, Equatable, Identifiable {

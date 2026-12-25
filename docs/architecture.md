@@ -146,7 +146,7 @@ is why automatic refresh is gated on the keyboard being awake.
 | File | Responsibility |
 |---|---|
 | `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`). |
-| `EffectCatalog.swift` | 19 HFD modes (`0x01…0x13`, `0x80` Off) with capability flags (colour, brightness, speed, direction). |
+| `EffectCatalog.swift` | HFD mode table — Static, 18 built-in effects (`0x01…0x13`) and Off (`0x80`) — with capability flags (colour, brightness, speed, direction). |
 | `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; key 62 has no LED, key 83 = slot 115. |
 | `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes. |
 | `ThemeStore.swift` | JSON load/save of the theme library (atomic write, starters on missing/corrupt file). |

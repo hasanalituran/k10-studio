@@ -27,9 +27,10 @@ Open the menu bar item → **Lighting Studio…** (⌘L in the menu). The window
   **Randomise** from the palette, **Reset** (all black), brightness 0–15. Painted colours
   are stored in the canonical 144-slot LED buffer; the right-Windows key (key 62, no
   controllable LED) is shown neutral and not paintable.
-- **Effect:** the 19 HFD modes (18 effects + Off, values `0x01…0x13`, `0x80`). Controls
-  appear only for the capabilities the mode supports — mode-specific colour, brightness
-  0–15, speed 0–15, direction (Left → Right, Right → Left, Down → Up, Up → Down).
+- **Effect:** the HFD mode table — Static plus 18 built-in effects (`0x01…0x13`) and
+  Off (`0x80`), 20 entries in all. Controls appear only for the capabilities the mode
+  supports — mode-specific colour, brightness 0–15, speed 0–15, direction
+  (Left → Right, Right → Left, Down → Up, Up → Down).
 - **Bottom bar:** USB badge ("USB cable ready" / "Bluetooth — plug in USB-C in Cable mode
   to apply"), **Apply to Keyboard** (disabled unless the USB HFD interface is present and
   no write is running; one write at a time), and the last result ("Applied ✓" or an error
@@ -124,7 +125,9 @@ for each key (`K10Layout.ledSlot(forKey:)`). Values come from OpenRGB MR !1447
 - Key 62 (right Windows) has no controllable LED (`ledSlot == nil`, shown neutral).
 - Key 83 ("Light") maps to LED slot 115.
 - Key 0 ("Esc") maps to LED slot 1.
-- Colours in the 144-slot buffer that no key maps to stay black.
+- Paint, gradient and randomise only write the slots mapped to keys, so unmapped slots
+  in the 144-slot buffer stay black; **Fill** (and the Solid/Effect colour blocks) fill
+  all 144 slots.
 
 Per-key colours are stored as the canonical 144-slot array (`colors[slot]`), so themes
 are independent of the UI grid.
@@ -134,7 +137,8 @@ are independent of the UI grid.
 1. **Static yellow** (`FF C8 00`, brightness `0x0F`) — CLI `--hfd-yellow`; user
    confirmed the keyboard turned yellow.
 2. **Built-in effect** — CLI `--hfd-effect` (Breathing `0x07`, `FF6B35`, speed 6); all
-   22 packets accepted, acks `01`; user confirmed orange breathing.
+   22 packets accepted; acks `04 19 … 01`, `04 13 … 12`, `04 02 … 01`; user confirmed
+   orange breathing.
 3. **Per-key custom** — CLI `--hfd-test-key` (Esc red, rest yellow, customisation `0x18`,
    selected page `0x80`); user confirmed Esc red and every other key yellow.
 4. **Studio smoke test** — window opens with the 5 starter themes (Yellow selected); USB

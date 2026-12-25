@@ -52,13 +52,13 @@ public enum HFDProtocol {
             let slot = definitions.firstIndex { $0.value == definition.value }!
             pages[slot] = configuredPage(
                 definition: definition,
-                color: theme.effect.color ?? .black,
+                color: theme.effect.resolvedColor,
                 brightness: theme.effect.brightness,
                 speed: theme.effect.speed,
                 direction: theme.effect.direction
             )
             selectedPage = pages[slot]
-            blockColor = definition.hasColor ? (theme.effect.color ?? .black) : .black
+            blockColor = definition.hasColor ? theme.effect.resolvedColor : .black
         }
 
         var packets: [[UInt8]] = []

@@ -21,9 +21,11 @@ final class LightingWriter {
             return
         }
         queue.async { [weak self] in
+            // `opened` is captured so the manager (and device) stay alive for the whole write.
             let result = HFDSession.send(packets: packets, to: opened.device)
-            _ = opened.manager
             DispatchQueue.main.async {
+                // A scheduled IOHIDManager must be unscheduled and closed on the main run loop.
+                HFDSession.close(opened.manager)
                 self?.isBusy = false
                 completion(result)
             }

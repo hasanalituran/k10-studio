@@ -23,6 +23,7 @@ extension LightingColor {
 
 struct LightingStudioView: View {
     @ObservedObject var model: LightingStudioModel
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,6 +36,12 @@ struct LightingStudioView: View {
             bottomBar
         }
         .frame(minWidth: 900, minHeight: 600)
+        .alert("Delete “\(model.selectedTheme?.name ?? "theme")”?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { model.deleteSelected() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This theme will be removed from your library.")
+        }
     }
 
     // MARK: Sidebar
@@ -74,7 +81,7 @@ struct LightingStudioView: View {
             HStack(spacing: 6) {
                 Button("New") { model.addTheme() }
                 Button("Duplicate") { model.duplicateSelected() }
-                Button("Delete") { model.deleteSelected() }
+                Button("Delete") { confirmDelete = true }
                     .disabled(model.library.themes.count <= 1)
             }
             .padding(8)
@@ -243,12 +250,12 @@ struct LightingStudioView: View {
                 if definition.hasColor {
                     HStack(spacing: 10) {
                         ColorPicker("Colour", selection: Binding(
-                            get: { (theme.effect.color ?? .white).swiftUIColor },
+                            get: { theme.effect.resolvedColor.swiftUIColor },
                             set: { newValue in model.updateSelected { $0.effect.color = LightingColor(newValue) } }
                         ))
                         .frame(width: 140)
                         HexColorField(color: Binding(
-                            get: { theme.effect.color ?? .white },
+                            get: { theme.effect.resolvedColor },
                             set: { newValue in model.updateSelected { $0.effect.color = newValue } }
                         ))
                     }
@@ -369,7 +376,7 @@ private struct ThemeSwatch: View {
             return picks.map { $0.swiftUIColor }
         case .effect:
             let definition = EffectCatalog.definition(for: theme.effect.value)
-            let base: LightingColor = definition?.hasColor == true ? (theme.effect.color ?? .black) : .black
+            let base: LightingColor = definition?.hasColor == true ? theme.effect.resolvedColor : .black
             return [base.swiftUIColor, base.swiftUIColor]
         }
     }

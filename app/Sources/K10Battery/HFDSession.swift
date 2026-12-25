@@ -52,7 +52,8 @@ enum HFDSession {
         return nil
     }
 
-    private static func close(_ manager: IOHIDManager) {
+    /// Unschedules and closes a manager created by `openKeyboard()`. Call on the main thread.
+    static func close(_ manager: IOHIDManager) {
         IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
     }

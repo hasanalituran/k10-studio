@@ -51,6 +51,11 @@ final class LightingThemeTests: XCTestCase {
         XCTAssertNil(theme.effect.color)
     }
 
+    func testEffectResolvedColorDefaultsToBlack() {
+        XCTAssertEqual(BuiltInEffect(value: 0x07, color: nil).resolvedColor, .black)
+        XCTAssertEqual(BuiltInEffect(value: 0x07, color: .white).resolvedColor, .white)
+    }
+
     func testModeKindTitlesAndCases() {
         XCTAssertEqual(ThemeModeKind.allCases, [.solid, .perKey, .effect])
         XCTAssertEqual(ThemeModeKind.solid.title, "Solid")
