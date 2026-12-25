@@ -65,7 +65,9 @@ public struct PerKeyConfig: Codable, Equatable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(Self.pack(colors), forKey: .colors)
+        // `colors` is a public var: normalise so the encoder never emits a payload its
+        // own decoder would reject (must cover exactly 144 slots).
+        try container.encode(Self.pack(Self.normalized(colors)), forKey: .colors)
         try container.encode(brightness, forKey: .brightness)
     }
 

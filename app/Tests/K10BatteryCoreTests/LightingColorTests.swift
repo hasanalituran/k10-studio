@@ -11,6 +11,8 @@ final class LightingColorTests: XCTestCase {
         XCTAssertNil(LightingColor(hex: "FFC80"))
         XCTAssertNil(LightingColor(hex: "GGGGGG"))
         XCTAssertNil(LightingColor(hex: "#FFC8000"))
+        XCTAssertNil(LightingColor(hex: "ＦＦＣ８００"))
+        XCTAssertNil(LightingColor(hex: "０１２３４５"))
     }
 
     func testHexFormattingAndRoundTrip() {
@@ -40,7 +42,7 @@ final class LightingColorTests: XCTestCase {
     }
 
     func testCodableRejectsInvalidHex() {
-        for raw in ["\"FFF\"", "\"GGGGGG\"", "\"\"", "123", "null"] {
+        for raw in ["\"FFF\"", "\"GGGGGG\"", "\"\"", "123", "null", "\"ＦＦＣ８００\"", "\"０１２３４５\""] {
             XCTAssertThrowsError(try JSONDecoder().decode(LightingColor.self, from: Data(raw.utf8)), raw)
         }
     }

@@ -48,12 +48,17 @@ below.
 ```json
 {
   "format" : 2,
-  "selectedID" : "UUID",
+  "selectedID" : "0B0F7A2E-0000-4000-8000-000000000001",
   "themes" : [
     {
       "activeMode" : "perKey",
-      "effect" : { },
-      "id" : "UUID",
+      "effect" : {
+        "brightness" : 15,
+        "direction" : 0,
+        "speed" : 0,
+        "value" : 1
+      },
+      "id" : "0B0F7A2E-0000-4000-8000-000000000001",
       "name" : "My theme",
       "perKey" : {
         "brightness" : 15,
@@ -62,11 +67,17 @@ below.
           "runs" : "0:41 1:103"
         }
       },
-      "solid" : { }
+      "solid" : {
+        "brightness" : 15,
+        "color" : "FFC800"
+      }
     }
   ]
 }
 ```
+
+(The example decodes as-is: `effect.color` is optional and omitted for a colourless
+value; the file itself is written by `JSONEncoder` with `.prettyPrinted, .sortedKeys`.)
 
 - **`format`:** must be `2`. Files without it, with another value, or in the old
   colour-array shape are treated like any corrupt file: `ThemeStore.load()` returns the

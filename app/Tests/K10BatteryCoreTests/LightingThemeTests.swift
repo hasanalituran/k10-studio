@@ -79,6 +79,22 @@ final class LightingThemeTests: XCTestCase {
         XCTAssertEqual(packed["runs"] as? String, "0:144")
     }
 
+    func testMutatedColourCountRoundTripsNormalised() throws {
+        var short = PerKeyConfig(brightness: 15)
+        short.colors = [LightingColor(r: 255, g: 0, b: 0)]
+        let decodedShort = try JSONDecoder().decode(PerKeyConfig.self, from: JSONEncoder().encode(short))
+        XCTAssertEqual(decodedShort.colors.count, 144)
+        XCTAssertEqual(decodedShort.colors[0], LightingColor(r: 255, g: 0, b: 0))
+        XCTAssertEqual(decodedShort.colors[1], .black)
+        XCTAssertEqual(decodedShort.brightness, 15)
+
+        var long = PerKeyConfig(brightness: 4)
+        long.colors = [LightingColor](repeating: .white, count: 200)
+        let decodedLong = try JSONDecoder().decode(PerKeyConfig.self, from: JSONEncoder().encode(long))
+        XCTAssertEqual(decodedLong.colors, [LightingColor](repeating: .white, count: 144))
+        XCTAssertEqual(decodedLong.brightness, 4)
+    }
+
     func testPackedRunsRejectInvalidPayloads() {
         let valid = #"{"brightness":15,"colors":{"palette":["FFC800","000000"],"runs":"0:41 1:103"}}"#
         XCTAssertNoThrow(try JSONDecoder().decode(PerKeyConfig.self, from: Data(valid.utf8)))

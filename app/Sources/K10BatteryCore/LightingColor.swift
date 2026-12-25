@@ -17,8 +17,9 @@ public struct LightingColor: Codable, Equatable, Hashable {
     public init?(hex: String) {
         var text = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("#") { text.removeFirst() }
-        guard text.count == 6, text.allSatisfy({ $0.isHexDigit }) else { return nil }
-        let value = UInt32(text, radix: 16) ?? 0
+        guard text.count == 6,
+              text.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let value = UInt32(text, radix: 16) else { return nil }
         self.init(
             r: UInt8((value >> 16) & 0xFF),
             g: UInt8((value >> 8) & 0xFF),
