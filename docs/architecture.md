@@ -125,6 +125,54 @@ is why automatic refresh is gated on the keyboard being awake.
 - Local storage (UserDefaults): last known percent/time, battery history (≤14 days),
   alert policy state, display/notification preferences, and cached Keep Awake state.
 
+## Lighting Studio (added 2026-12-25)
+
+```
+┌──────────────────────────── K10 Battery.app ────────────────────────────┐
+│  AppDelegate ── LightingStudioModel (ObservableObject, main thread)     │
+│                   ├─ ThemeStore ── ~/Library/Application Support/...   │
+│                   ├─ USBKeyboardMonitor (IOHIDManager: USB HFD device)  │
+│                   ├─ LightingWriter ── HFDSession                       │
+│                   └─ LightingStudioWindowController ── LightingStudioView│
+│  HFDProtocol (K10BatteryCore, pure) → 22 × 64-byte feature reports     │
+└─────────────────────────────────────────────────────────────────────────┘
+        │ IOHIDDeviceSetReport(feature, reportID 0, 64 bytes) on USB cable mode
+        ▼
+  Keychron K10 main MCU (HFD lighting interface usagePage 1 / usage 6)
+```
+
+### `K10BatteryCore` lighting modules (pure, tested)
+
+| File | Responsibility |
+|---|---|
+| `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`). |
+| `EffectCatalog.swift` | 19 HFD modes (`0x01…0x13`, `0x80` Off) with capability flags (colour, brightness, speed, direction). |
+| `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; key 62 has no LED, key 83 = slot 115. |
+| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes. |
+| `ThemeStore.swift` | JSON load/save of the theme library (atomic write, starters on missing/corrupt file). |
+| `ThemeGenerators.swift` | Per-key helpers: fill, horizontal/vertical gradient, deterministic randomise, paint key, brightness/speed/direction clamping. |
+| `HFDProtocol.swift` | Packet builder: customisation on/off → start effect page → 5 effect-page packets → 3 empty → 9 colour blocks → selected page → end → start effect. |
+
+Lighting protocol details, effect table, layout quirks and hardware verification results:
+[`docs/lighting-studio.md`](docs/lighting-studio.md).
+
+### `K10Battery` lighting shell
+
+| File | Responsibility |
+|---|---|
+| `HFDSession.swift` | Opens the USB cable-mode K10 HFD interface (VID `0x05AC` / PID `0x024F`, transport USB, usage page 1 / usage 6, max feature report ≥ 64) and sends packets with 12 ms pacing and ack reads at packet indices 0, 1, 20. |
+| `USBKeyboardMonitor.swift` | `IOHIDManager` attach/removal callbacks publishing whether the USB HFD interface is present (`usbReady`). |
+| `LightingWriter.swift` | One write at a time; snapshots `HFDProtocol.packets(for:)`, sends on a private queue, reports result on main. |
+| `LightingStudioModel.swift` | Owns the theme library, selection, editing state (brush, palette, gradient, erase), USB presence, apply state and last result; auto-saves every edit. |
+| `LightingStudioView.swift` | SwiftUI studio: sidebar, mode picker, Solid/Per-key/Effect editors, `KeyboardMapView` paint grid, bottom apply bar. |
+| `LightingStudioWindowController.swift` | Single window "K10 Lighting Studio" hosting the SwiftUI view. |
+| `HFDProbe.swift` | CLI diagnostics (`--hfd-probe`, `--hfd-yellow`, `--hfd-effect`, `--hfd-test-key`), logged to `/tmp/k10-hfd-probe.log`. |
+| `StatusMenuController.swift` / `AppDelegate.swift` | **Lighting Studio…** (⌘L) menu item and window wiring; battery logic unchanged (cable mode shows the Bluetooth reader disconnected, as before). |
+
+The USB lighting path never touches the Bluetooth keyboard device; writes only occur on
+the USB HFD interface when the user presses Apply. `USBKeyboardMonitor` and
+`LightingWriter` are independent of the battery reader and Keep Awake controllers.
+
 ## Feature modules (added 2026-12-24)
 
 `K10BatteryCore` (pure, tested): `LiveBattery` (zero-drop live % guards/payloads, see
