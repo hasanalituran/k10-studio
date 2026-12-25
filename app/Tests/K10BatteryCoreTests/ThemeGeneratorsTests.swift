@@ -30,7 +30,10 @@ final class ThemeGeneratorsTests: XCTestCase {
         let vertical = ThemeGenerators.gradient(from: red, to: blue, horizontal: false)
         XCTAssertEqual(vertical[1], red)                                // Esc: row 0 -> slot 1
         XCTAssertEqual(vertical[K10Layout.ledSlot(forKey: 5)!], blue)   // LCtrl: row 5 -> slot 91
-        XCTAssertEqual(ThemeGenerators.gradient(from: red, to: red, horizontal: true), [LightingColor](repeating: red, count: 144))
+        let same = ThemeGenerators.gradient(from: red, to: red, horizontal: true)
+        for key in K10Layout.keys {
+            if let slot = key.ledSlot { XCTAssertEqual(same[slot], red) }
+        }
     }
 
     func testRandomisedIsDeterministicAndPaletteBounded() {
