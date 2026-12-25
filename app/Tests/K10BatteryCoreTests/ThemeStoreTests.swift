@@ -65,4 +65,28 @@ final class ThemeStoreTests: XCTestCase {
         XCTAssertEqual(library.themes.map(\.name), ["Yellow", "Warm White", "Ocean", "Sunset", "Off"])
         XCTAssertEqual(library.selected?.name, "Yellow")
     }
+
+    func testFileAtSizeLimitLoadsAndOneByteOverFallsBackToStarters() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = ThemeStore(directory: directory)
+        let library = ThemeLibrary.starters()
+        var data = try JSONEncoder().encode(library)
+        XCTAssertLessThan(data.count, ThemeStore.maxFileSize)
+        data.append(Data(repeating: 0x20, count: ThemeStore.maxFileSize - data.count))
+        try data.write(to: store.fileURL)
+        XCTAssertEqual(store.load(), library)
+
+        var over = data
+        over.append(0x20)
+        try over.write(to: store.fileURL)
+        XCTAssertEqual(store.load().themes.map(\.name), ["Yellow", "Warm White", "Ocean", "Sunset", "Off"])
+    }
+
+    func testValidV2WithInvalidPaletteFallsBackToStarters() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = ThemeStore(directory: directory)
+        let bad = #"{"format":2,"themes":[{"id":"0B0F7A2E-0000-4000-8000-000000000001","name":"Bad","activeMode":"solid","solid":{"color":"000000","brightness":15},"perKey":{"colors":{"palette":["GGGGGG"],"runs":"0:144"},"brightness":15},"effect":{"value":1,"brightness":15,"speed":0,"direction":0}}]}"#
+        try Data(bad.utf8).write(to: store.fileURL)
+        XCTAssertEqual(store.load().themes.map(\.name), ["Yellow", "Warm White", "Ocean", "Sunset", "Off"])
+    }
 }

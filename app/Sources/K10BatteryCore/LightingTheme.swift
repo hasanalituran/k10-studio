@@ -114,6 +114,9 @@ public struct PerKeyConfig: Codable, Equatable {
             DecodingError.dataCorruptedError(forKey: .colors, in: container, debugDescription: reason)
         }
 
+        guard packed.palette.count <= slotCount else {
+            throw corrupt("Palette has \(packed.palette.count) entries, maximum is \(slotCount)")
+        }
         let tokens = packed.runs.split(whereSeparator: { $0.isWhitespace })
         guard !tokens.isEmpty else { throw corrupt("Empty colour runs") }
 

@@ -79,6 +79,18 @@ final class LightingThemeTests: XCTestCase {
         XCTAssertEqual(packed["runs"] as? String, "0:144")
     }
 
+    func testPackedPaletteIsCappedAt144Entries() throws {
+        let palette144 = (0..<144).map { String(format: "\"%06X\"", $0) }.joined(separator: ",")
+        let atCap = "{\"brightness\":15,\"colors\":{\"palette\":[\(palette144)],\"runs\":\"0:144\"}}"
+        let decoded = try JSONDecoder().decode(PerKeyConfig.self, from: Data(atCap.utf8))
+        XCTAssertEqual(decoded.colors[0], .black)
+        XCTAssertEqual(decoded.colors.count, 144)
+
+        let palette145 = palette144 + ",\"FFFFFF\""
+        let overCap = "{\"brightness\":15,\"colors\":{\"palette\":[\(palette145)],\"runs\":\"0:144\"}}"
+        XCTAssertThrowsError(try JSONDecoder().decode(PerKeyConfig.self, from: Data(overCap.utf8)))
+    }
+
     func testMutatedColourCountRoundTripsNormalised() throws {
         var short = PerKeyConfig(brightness: 15)
         short.colors = [LightingColor(r: 255, g: 0, b: 0)]

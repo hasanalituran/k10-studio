@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Theme loading is bounded: a `themes.json` larger than 1 MiB is rejected without being
+  read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
+  with more than 144 entries fails decode, so a huge or corrupt file cannot cause
+  unbounded memory allocation.
 - Any refresh (including manual Refresh Now) now consumes the current idle period, so a
   manual refresh while already idle cannot be followed immediately by a second idle
   refresh.

@@ -96,6 +96,10 @@ value; the file itself is written by `JSONEncoder` with `.prettyPrinted, .sorted
 - **In memory** the model is unchanged: `PerKeyConfig.colors` is always 144
   `LightingColor`s in canonical LED-slot order, so themes are independent of the UI
   grid.
+- **Safety caps:** a file larger than 1 MiB (`ThemeStore.maxFileSize = 1_048_576`) is
+  never read in full — the store reads at most the cap plus one byte and falls back to
+  starters; a per-key palette with more than 144 entries fails decode. Both keep a
+  corrupt or hostile file from causing oversized allocations.
 
 For reference, the previous format stored 144 `{r,g,b}` objects per theme (~66 KB for
 five themes); v2 is a few KB and stays readable/hand-fixable.
