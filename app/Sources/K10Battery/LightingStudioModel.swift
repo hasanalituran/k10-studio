@@ -21,13 +21,13 @@ final class LightingStudioModel: ObservableObject {
     @Published var erasing = false
 
     private let store: ThemeStore
-    private let writer: LightingWriter
-    private let monitor: USBKeyboardMonitor
+    private let writer: any LightingWriting
+    private let monitor: any USBPresenceMonitoring
 
     init(
         store: ThemeStore = ThemeStore(directory: ThemeStore.defaultDirectory()),
-        writer: LightingWriter = LightingWriter(),
-        monitor: USBKeyboardMonitor = USBKeyboardMonitor()
+        writer: any LightingWriting = LightingWriter(),
+        monitor: any USBPresenceMonitoring = USBKeyboardMonitor()
     ) {
         self.store = store
         self.writer = writer

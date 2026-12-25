@@ -31,6 +31,10 @@ let package = Package(
                 .product(name: "TearPBT", package: "tear"),
             ]
         ),
+        .testTarget(
+            name: "K10BatteryTests",
+            dependencies: ["K10Battery"]
+        ),
     ],
     swiftLanguageModes: [.v5]
 )
