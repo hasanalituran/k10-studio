@@ -19,6 +19,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onOpenInputMonitoring: () -> Void
     private let onSelectAutoSleep: (AutoSleepSetting) -> Void
     private let onMenuWillOpen: () -> Void
+    private let onOpenLightingStudio: () -> Void
     private let onOpenSettings: () -> Void
     private let onQuit: () -> Void
 
@@ -30,6 +31,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onOpenInputMonitoring: @escaping () -> Void,
         onSelectAutoSleep: @escaping (AutoSleepSetting) -> Void,
         onMenuWillOpen: @escaping () -> Void,
+        onOpenLightingStudio: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -39,6 +41,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onOpenInputMonitoring = onOpenInputMonitoring
         self.onSelectAutoSleep = onSelectAutoSleep
         self.onMenuWillOpen = onMenuWillOpen
+        self.onOpenLightingStudio = onOpenLightingStudio
         self.onOpenSettings = onOpenSettings
         self.onQuit = onQuit
         super.init()
@@ -139,6 +142,15 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         addDisabled(autoSleep.statusLine, to: menu)
 
         menu.addItem(.separator())
+        let lightingStudio = NSMenuItem(
+            title: "Lighting Studio…",
+            action: #selector(openLightingStudio),
+            keyEquivalent: "l"
+        )
+        lightingStudio.target = self
+        menu.addItem(lightingStudio)
+
+        menu.addItem(.separator())
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -203,6 +215,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         guard sender.tag >= 0, sender.tag < all.count else { return }
         onSelectAutoSleep(all[sender.tag])
     }
+    @objc private func openLightingStudio() { onOpenLightingStudio() }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func quit() { onQuit() }
 }

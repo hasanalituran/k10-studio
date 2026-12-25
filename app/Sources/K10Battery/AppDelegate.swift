@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private let notifier = BatteryNotifier()
     private let liveReader = BatteryLiveReader()
     private let keepAwake = KeepAwakeController()
+    private let lightingModel = LightingStudioModel()
+    private var lightingWindow: LightingStudioWindowController?
     private var idleGate = IdleRefreshGate(idleThreshold: AppConfig.idleRefreshDelay)
     private var alertPolicy: BatteryAlertPolicy
     private var history: BatteryHistory
@@ -62,9 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             onOpenInputMonitoring: { [weak self] in self?.inputMonitoring.openSettings() },
             onSelectAutoSleep: { [weak self] setting in self?.autoSleepSelected(setting) },
             onMenuWillOpen: { [weak self] in self?.menuWillOpen() },
+            onOpenLightingStudio: { [weak self] in self?.openLightingStudio() },
             onOpenSettings: { [weak self] in self?.openSettings() },
             onQuit: { [weak self] in self?.quit() }
         )
+        lightingModel.start()
         reader.delegate = self
 
         notifier.configure()
@@ -287,6 +291,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         menuBarDisplayMode = mode
         UserDefaults.standard.set(mode.rawValue, forKey: AppConfig.DefaultsKey.menuBarDisplayMode)
         render()
+    }
+
+    // MARK: - Lighting Studio window
+
+    private func openLightingStudio() {
+        if let lightingWindow {
+            lightingWindow.present()
+            return
+        }
+        let controller = LightingStudioWindowController(model: lightingModel)
+        lightingWindow = controller
+        controller.present()
     }
 
     // MARK: - Settings window
