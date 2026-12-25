@@ -145,11 +145,11 @@ is why automatic refresh is gated on the keyboard being awake.
 
 | File | Responsibility |
 |---|---|
-| `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`). |
+| `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`); JSON form is a single `"RRGGBB"` hex string. |
 | `EffectCatalog.swift` | HFD mode table — Static, 18 built-in effects (`0x01…0x13`) and Off (`0x80`) — with capability flags (colour, brightness, speed, direction). |
 | `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; key 62 has no LED, key 83 = slot 115. |
-| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes. |
-| `ThemeStore.swift` | JSON load/save of the theme library (atomic write, starters on missing/corrupt file). |
+| `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots; v2 JSON packs colours as first-seen palette + run-length `index:count` tokens covering exactly 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes (requires `"format": 2`; older files rejected). |
+| `ThemeStore.swift` | JSON load/save of the theme library (atomic write, pretty-printed v2, starters on missing/corrupt/legacy file). |
 | `ThemeGenerators.swift` | Per-key helpers: fill, horizontal/vertical gradient, deterministic randomise, paint key, brightness/speed/direction clamping. |
 | `HFDProtocol.swift` | Packet builder: customisation on/off → start effect page → 5 effect-page packets → 3 empty → 9 colour blocks → selected page → end → start effect. |
 
@@ -163,6 +163,7 @@ Lighting protocol details, effect table, layout quirks and hardware verification
 | `HFDSession.swift` | Opens the USB cable-mode K10 HFD interface (VID `0x05AC` / PID `0x024F`, transport USB, usage page 1 / usage 6, max feature report ≥ 64) and sends packets with 12 ms pacing and ack reads at packet indices 0, 1, 20. |
 | `USBKeyboardMonitor.swift` | `IOHIDManager` attach/removal callbacks publishing whether the USB HFD interface is present (`usbReady`). |
 | `LightingWriter.swift` | One write at a time; snapshots `HFDProtocol.packets(for:)`, sends on a private queue, reports result on main. |
+| `LightingSeams.swift` | `LightingWriting` / `USBPresenceMonitoring` protocols; `LightingWriter` and `USBKeyboardMonitor` conform so `LightingStudioModel` can be driven by fakes in tests. |
 | `LightingStudioModel.swift` | Owns the theme library, selection, editing state (brush, palette, gradient, erase), USB presence, apply state and last result; auto-saves every edit. |
 | `LightingStudioView.swift` | SwiftUI studio: sidebar, mode picker, Solid/Per-key/Effect editors, `KeyboardMapView` paint grid, bottom apply bar. |
 | `LightingStudioWindowController.swift` | Single window "K10 Lighting Studio" hosting the SwiftUI view. |
@@ -172,6 +173,12 @@ Lighting protocol details, effect table, layout quirks and hardware verification
 The USB lighting path never touches the Bluetooth keyboard device; writes only occur on
 the USB HFD interface when the user presses Apply. `USBKeyboardMonitor` and
 `LightingWriter` are independent of the battery reader and Keep Awake controllers.
+
+Tests: `app/Tests/K10BatteryCoreTests` covers the pure core; `app/Tests/K10BatteryTests`
+depends on the `K10Battery` executable and covers `LightingStudioModel` (Apply gating on
+USB presence, one write at a time, failure/retry, theme add/duplicate/select/delete,
+mode switching keeps all configs, per-key editing, persistence and corrupt/legacy file
+fallback) using `FakeLightingWriter` / `FakeUSBMonitor` — no USB/IOKit access.
 
 ## Feature modules (added 2026-12-24)
 

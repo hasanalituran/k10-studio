@@ -38,7 +38,56 @@ Open the menu bar item → **Lighting Studio…** (⌘L in the menu). The window
 
 Every edit auto-saves the library to
 `~/Library/Application Support/K10Battery/themes.json` (atomic write; missing or corrupt
-file falls back to the starter themes).
+file falls back to the starter themes). The file uses the compact versioned format
+below.
+
+## Theme file format (v2)
+
+`themes.json` is pretty-printed JSON with a required top-level `"format": 2` marker:
+
+```json
+{
+  "format" : 2,
+  "selectedID" : "UUID",
+  "themes" : [
+    {
+      "activeMode" : "perKey",
+      "effect" : { },
+      "id" : "UUID",
+      "name" : "My theme",
+      "perKey" : {
+        "brightness" : 15,
+        "colors" : {
+          "palette" : ["FFC800", "000000"],
+          "runs" : "0:41 1:103"
+        }
+      },
+      "solid" : { }
+    }
+  ]
+}
+```
+
+- **`format`:** must be `2`. Files without it, with another value, or in the old
+  colour-array shape are treated like any corrupt file: `ThemeStore.load()` returns the
+  starter themes (there is no v1 migration; the next save overwrites the file in v2).
+- **Colours:** every `LightingColor` is a single `RRGGBB` hex string (solid colour,
+  effect colour, palette entries). Decoding accepts `#RRGGBB`, lowercase and surrounding
+  whitespace; encoding always writes uppercase `RRGGBB`.
+- **Per-key colours:** stored as `{ "palette": [...], "runs": "index:count …" }`.
+  - The palette lists distinct colours in first-appearance order over the 144 slots.
+  - Adjacent equal colours are merged into one `index:count` run (an all-black theme is
+    `"palette": ["000000"], "runs": "0:144"`).
+  - Decoding requires every token to be `<decimal index>:<decimal count>` (no signs),
+    `count >= 1`, `index < palette.count`, and counts to total exactly 144; otherwise
+    decoding throws and the store falls back to starters. Duplicate or unused palette
+    entries are tolerated on decode; the next encode canonicalises them.
+- **In memory** the model is unchanged: `PerKeyConfig.colors` is always 144
+  `LightingColor`s in canonical LED-slot order, so themes are independent of the UI
+  grid.
+
+For reference, the previous format stored 144 `{r,g,b}` objects per theme (~66 KB for
+five themes); v2 is a few KB and stays readable/hand-fixable.
 
 ## HFD protocol
 
@@ -129,8 +178,8 @@ for each key (`K10Layout.ledSlot(forKey:)`). Values come from OpenRGB MR !1447
   in the 144-slot buffer stay black; **Fill** (and the Solid/Effect colour blocks) fill
   all 144 slots.
 
-Per-key colours are stored as the canonical 144-slot array (`colors[slot]`), so themes
-are independent of the UI grid.
+In memory, per-key colours are the canonical 144-slot array (`colors[slot]`), so themes
+are independent of the UI grid; on disk they are packed (see Theme file format).
 
 ## Hardware verification (K10-J1, 2026-12-25, USB cable mode)
 

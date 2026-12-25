@@ -12,8 +12,23 @@ All notable changes to this project are documented here. The format follows
   manual refresh while already idle cannot be followed immediately by a second idle
   refresh.
 
+### Changed
+
+- Compact theme file format v2: `themes.json` stores colours as `RRGGBB` hex strings and
+  per-key colours as a first-seen palette plus run-length tokens
+  (`{"palette":[…],"runs":"0:41 1:103"}`) behind a required `"format": 2` marker
+  (~66 KB → a few KB for five themes, still pretty-printed and readable). No v1
+  compatibility: old, malformed or unsupported-format files fall back to the starter
+  themes.
+
 ### Added
 
+- App-layer test target `K10BatteryTests` (depends on the `K10Battery` executable)
+  covering `LightingStudioModel` through `LightingWriting` / `USBPresenceMonitoring`
+  seams and fake writer/monitor: Apply gating on USB presence, one write at a time and
+  in-flight double-click, failure/retry, apply with no selection, monitor updates,
+  add/duplicate/select/delete, mode switch keeps all configs, paint/erase/fill/gradient/
+  randomise/reset, persistence and corrupt/legacy file fallback.
 - **Lighting Studio** window (menu **Lighting Studio…**, ⌘L): build colour themes
   (Solid, Per-key custom with palette/fill/gradient/randomise/reset, and the HFD mode
   table — Static, 18 built-in effects and Off — with per-mode
