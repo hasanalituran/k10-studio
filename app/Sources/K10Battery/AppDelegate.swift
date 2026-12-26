@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             onRefresh: { [weak self] in self?.refreshNow() },
             onToggleLogin: { [weak self] in self?.toggleLogin() },
             onOpenInputMonitoring: { [weak self] in self?.inputMonitoring.openSettings() },
+            onResetInputMonitoring: { [weak self] in self?.resetInputMonitoringPermission() },
             onMenuWillOpen: { [weak self] in self?.menuWillOpen() },
             onOpenLightingStudio: { [weak self] in self?.openLightingStudio() },
             onOpenSettings: { [weak self] in self?.openSettings() },
@@ -220,6 +221,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         LoginItem.toggle()
         loginEnabled = LoginItem.isEnabled
         render()
+    }
+
+    private func resetInputMonitoringPermission() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Reset Input Monitoring permission?"
+        alert.informativeText = "This removes K10 Studio's stale Input Monitoring permission record so macOS can register the current app signature. You will need to switch K10 Studio back on in System Settings."
+        alert.addButton(withTitle: "Reset Permission")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        inputMonitoring.resetPermission { [weak self] in self?.render() }
     }
 
     private func quit() {

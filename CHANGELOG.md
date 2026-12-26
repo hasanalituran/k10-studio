@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Stale Input Monitoring after app-signing changes: README/release notes now explain
+  clearing `kTCCServiceListenEvent` with
+  `tccutil reset ListenEvent dev.hasanalituran.k10battery`, and the status menu offers a
+  confirmation-gated **Reset Input Monitoring Permission…** action when permission is
+  missing.
+
 ## [1.0.0] - 2026-12-26
 
 ### Fixed
