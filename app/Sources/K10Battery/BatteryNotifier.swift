@@ -78,11 +78,11 @@ final class BatteryNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func postDisconnect(lastPercent: Int?, lastUpdated: Date?) {
+    func postDisconnect(lastPercent: Int?, lastSeenAt: Date?) {
         let notification = UNMutableNotificationContent()
         notification.title = "Keychron K10 disconnected"
-        if let lastPercent, let lastUpdated {
-            notification.body = "Last seen at \(lastPercent)%, \(BatteryPresentation.relativeTime(from: lastUpdated, to: Date()))."
+        if let lastPercent, let lastSeenAt {
+            notification.body = "Last seen at \(lastPercent)%, \(BatteryPresentation.relativeTime(from: lastSeenAt, to: Date()))."
         } else {
             notification.body = "The keyboard is no longer connected."
         }

@@ -10,6 +10,9 @@ public struct BatterySnapshot: Equatable {
     public var failure: Bool
     /// True when the keyboard is connected but presumed asleep (no input since its auto-sleep timeout).
     public var isAsleep: Bool
+    /// Last moment the keyboard was connected / seen (attach, detach, activity or read),
+    /// independent of when the battery value was last refreshed.
+    public var lastSeenAt: Date?
 
     public init(
         permissionGranted: Bool = false,
@@ -19,7 +22,8 @@ public struct BatterySnapshot: Equatable {
         verified: Bool = false,
         isRefreshing: Bool = false,
         failure: Bool = false,
-        isAsleep: Bool = false
+        isAsleep: Bool = false,
+        lastSeenAt: Date? = nil
     ) {
         self.permissionGranted = permissionGranted
         self.connected = connected
@@ -29,6 +33,7 @@ public struct BatterySnapshot: Equatable {
         self.isRefreshing = isRefreshing
         self.failure = failure
         self.isAsleep = isAsleep
+        self.lastSeenAt = lastSeenAt
     }
 }
 
@@ -101,8 +106,9 @@ public enum BatteryPresentation {
 
         guard snapshot.connected else {
             let detail: String? = {
-                guard let percent = snapshot.percent, let updatedAt = snapshot.updatedAt else { return nil }
-                return "Last seen: \(percent)%, \(relativeTime(from: updatedAt, to: now))"
+                guard let percent = snapshot.percent,
+                      let seenAt = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
+                return "Last seen: \(percent)%, \(relativeTime(from: seenAt, to: now))"
             }()
             return MenuPresentation(
                 title: title,

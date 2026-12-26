@@ -51,9 +51,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         keepAwakeTimerMode = (defaults.object(forKey: AppConfig.DefaultsKey.keepAwakeTimerMode) as? Int)
             .map { UInt8(clamping: $0) }
         super.init()
+        Self.seedState(&state, from: defaults)
+    }
+
+    /// Restores the persisted last-known battery and last-seen time on launch. Older builds
+    /// only stored `lastUpdated`, so that value seeds `lastSeen` until the next device event.
+    static func seedState(_ state: inout RefreshStateMachine, from defaults: UserDefaults) {
+        let lastUpdated = defaults.object(forKey: AppConfig.DefaultsKey.lastUpdated) as? Date
         if let percent = defaults.object(forKey: AppConfig.DefaultsKey.lastPercent) as? Int,
-           let updated = defaults.object(forKey: AppConfig.DefaultsKey.lastUpdated) as? Date {
+           let updated = lastUpdated {
             state.seedLastKnown(percent: percent, at: updated)
+        }
+        if let lastSeen = defaults.object(forKey: AppConfig.DefaultsKey.lastSeen) as? Date {
+            state.seedLastSeen(at: lastSeen)
+        } else if let updated = lastUpdated {
+            state.seedLastSeen(at: updated)
         }
     }
 
@@ -134,7 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         }
         if disconnectPolicy.tick(at: now) {
             log.info("disconnect notification fired")
-            notifier.postDisconnect(lastPercent: state.percent, lastUpdated: state.updatedAt)
+            notifier.postDisconnect(
+                lastPercent: state.percent,
+                lastSeenAt: state.lastSeenAt ?? state.updatedAt
+            )
         }
         apply(state.tick(at: now))
         maybeAutoLiveRefresh(at: now)
@@ -210,6 +225,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             case .success(let state):
                 self.log.info("live battery: \(state.livePercent, privacy: .public)% (cached report \(state.cachedPercent, privacy: .public)%)")
                 self.apply(self.state.liveReadSucceeded(state.livePercent, at: Date()))
+                if self.state.verified {
+                    self.persistLastSeen()
+                }
             case .failure(let failure):
                 self.log.info("live battery unavailable (\(failure.message, privacy: .public)); falling back")
                 self.apply(self.state.liveReadFailed(at: Date()))
@@ -227,10 +245,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     }
 
     private func persistLastKnown() {
-        guard let percent = state.percent, let updatedAt = state.updatedAt else { return }
         let defaults = UserDefaults.standard
+        if let lastSeen = state.lastSeenAt {
+            defaults.set(lastSeen, forKey: AppConfig.DefaultsKey.lastSeen)
+        }
+        guard let percent = state.percent, let updatedAt = state.updatedAt else { return }
         defaults.set(percent, forKey: AppConfig.DefaultsKey.lastPercent)
         defaults.set(updatedAt, forKey: AppConfig.DefaultsKey.lastUpdated)
+    }
+
+    private func persistLastSeen() {
+        guard let lastSeen = state.lastSeenAt else { return }
+        UserDefaults.standard.set(lastSeen, forKey: AppConfig.DefaultsKey.lastSeen)
     }
 
     private func persistAlertPolicy() {
@@ -502,10 +528,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     func hidReaderDeviceAttached(serial: String) {
         log.info("device attached")
+        let now = Date()
         disconnectPolicy.deviceAttached()
         notifier.removeDisconnectNotification()
-        lastAutoRefreshAt = Date()
-        apply(state.deviceAttached(at: Date()))
+        lastAutoRefreshAt = now
+        apply(state.deviceAttached(at: now))
+        persistLastSeen()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             self?.queryKeepAwakeState()
         }
@@ -513,12 +541,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     func hidReaderDeviceDetached() {
         log.info("device detached")
-        disconnectPolicy.deviceDetached(at: Date())
-        apply(state.deviceDetached(at: Date()))
+        let now = Date()
+        disconnectPolicy.deviceDetached(at: now)
+        apply(state.deviceDetached(at: now))
+        persistLastSeen()
     }
 
     func hidReaderActivity() {
         state.noteActivity(at: Date())
+        persistLastSeen()
     }
 
     func hidReaderRefreshAck() {

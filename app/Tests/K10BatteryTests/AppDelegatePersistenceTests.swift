@@ -32,4 +32,48 @@ final class AppDelegatePersistenceTests: XCTestCase {
         defaults.set(Data("not json".utf8), forKey: "history")
         XCTAssertNil(AppDelegate.load(BatteryHistory.self, key: "history", defaults: defaults))
     }
+
+    func testSeedStateRestoresLastKnownAndLastSeen() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let updated = now.addingTimeInterval(-10_800)
+        let lastSeen = now.addingTimeInterval(-900)
+        defaults.set(72, forKey: AppConfig.DefaultsKey.lastPercent)
+        defaults.set(updated, forKey: AppConfig.DefaultsKey.lastUpdated)
+        defaults.set(lastSeen, forKey: AppConfig.DefaultsKey.lastSeen)
+
+        var state = RefreshStateMachine(now: now)
+        AppDelegate.seedState(&state, from: defaults)
+        let snapshot = state.snapshot(now: now, permissionGranted: true)
+        XCTAssertEqual(snapshot.percent, 72)
+        XCTAssertEqual(snapshot.updatedAt, updated)
+        XCTAssertEqual(snapshot.lastSeenAt, lastSeen)
+        XCTAssertEqual(
+            BatteryPresentation.menu(snapshot, now: now).detailLine,
+            "Last seen: 72%, 15 min ago"
+        )
+    }
+
+    func testSeedStateMigratesLegacyLastUpdatedToLastSeen() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let updated = now.addingTimeInterval(-10_800)
+        defaults.set(64, forKey: AppConfig.DefaultsKey.lastPercent)
+        defaults.set(updated, forKey: AppConfig.DefaultsKey.lastUpdated)
+
+        var state = RefreshStateMachine(now: now)
+        AppDelegate.seedState(&state, from: defaults)
+        XCTAssertEqual(state.lastSeenAt, updated)
+        XCTAssertEqual(state.updatedAt, updated)
+    }
+
+    func testSeedStateIgnoresMissingOrCorruptValues() {
+        defaults.set("not a date", forKey: AppConfig.DefaultsKey.lastUpdated)
+        defaults.set("not a date", forKey: AppConfig.DefaultsKey.lastSeen)
+
+        var state = RefreshStateMachine(now: Date())
+        AppDelegate.seedState(&state, from: defaults)
+        let snapshot = state.snapshot(now: Date(), permissionGranted: true)
+        XCTAssertNil(snapshot.percent)
+        XCTAssertNil(snapshot.updatedAt)
+        XCTAssertNil(snapshot.lastSeenAt)
+    }
 }

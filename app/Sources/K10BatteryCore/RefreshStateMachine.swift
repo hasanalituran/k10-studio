@@ -66,6 +66,8 @@ public struct RefreshStateMachine {
     public private(set) var lastActivityAt: Date?
     public private(set) var lastAttachAt: Date?
     public private(set) var lastFailureAt: Date?
+    /// Last moment the keyboard was connected/seen (attach, detach, activity or read).
+    public private(set) var lastSeenAt: Date?
 
     private var graceDeadline: Date?
     private var readOutstanding = false
@@ -82,8 +84,15 @@ public struct RefreshStateMachine {
         self.updatedAt = date
     }
 
+    /// Seeds the persisted last-connected time on launch when no device event has happened yet.
+    public mutating func seedLastSeen(at date: Date) {
+        guard lastSeenAt == nil else { return }
+        lastSeenAt = date
+    }
+
     public mutating func noteActivity(at now: Date) {
         lastActivityAt = now
+        lastSeenAt = now
     }
 
     /// True while the keyboard is expected to be awake (inside its 10-minute auto-sleep window).
@@ -100,6 +109,7 @@ public struct RefreshStateMachine {
         connected = true
         graceDeadline = nil
         lastAttachAt = now
+        lastSeenAt = now
         switch phase {
         case .awaitingReconnect, .pendingReconnect:
             return startRead(at: now)
@@ -119,6 +129,7 @@ public struct RefreshStateMachine {
     public mutating func deviceDetached(at now: Date) -> [RefreshEffect] {
         connected = false
         verified = false
+        lastSeenAt = now
         readOutstanding = false
         readDeadline = nil
         switch phase {
@@ -284,7 +295,8 @@ public struct RefreshStateMachine {
             verified: verified,
             isRefreshing: phase != .idle,
             failure: failure,
-            isAsleep: isAsleep
+            isAsleep: isAsleep,
+            lastSeenAt: lastSeenAt
         )
     }
 
@@ -299,6 +311,7 @@ public struct RefreshStateMachine {
         let clamped = min(100, max(0, percent))
         self.percent = clamped
         updatedAt = now
+        lastSeenAt = now
         verified = true
         failure = false
         lastFailureAt = nil
