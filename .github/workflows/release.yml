@@ -103,6 +103,11 @@ jobs:
             echo 'open "/Applications/K10 Studio.app"'
             echo '```'
             echo
+            echo "Updating from an older development-signed or ad-hoc build? If Input Monitoring shows enabled but K10 Studio still asks for permission, clear the stale record:"
+            echo '```sh'
+            echo 'tccutil reset ListenEvent dev.hasanalituran.k10battery'
+            echo '```'
+            echo
             echo "Verify the download:"
             echo '```sh'
             echo "shasum -a 256 -c K10-Studio-*.dmg.sha256"

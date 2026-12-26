@@ -17,7 +17,10 @@ make app-store # SPI-free App Store build variant
 
 `DEVELOPER_DIR` defaults to `/Applications/Xcode.app/Contents/Developer`. The build
 script signs with the author's Apple Development identity when present and falls back to
-an ad-hoc signature otherwise (Input Monitoring must then be re-granted after rebuilds).
+an ad-hoc signature otherwise (Input Monitoring must then be re-granted after rebuilds; if
+macOS shows it enabled but the app still reports permission missing, run
+`tccutil reset ListenEvent dev.hasanalituran.k10battery` and enable it again, or use the
+menu's **Reset Input Monitoring Permission…** action).
 
 ### Packaging and releases
 

@@ -99,6 +99,21 @@ Download `K10-Studio-<version>.dmg` from
 
 Build from source: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+### Input Monitoring stuck after an update
+
+If System Settings shows Input Monitoring enabled for K10 Studio but the app still asks for
+permission (for example after switching from an older development-signed or ad-hoc build),
+macOS is holding a stale permission record for the app's previous signature. Clear it and
+re-enable K10 Studio:
+
+```sh
+tccutil reset ListenEvent dev.hasanalituran.k10battery
+open "/Applications/K10 Studio.app"
+```
+
+When permission is missing, the menu bar menu also offers **Reset Input Monitoring
+Permission…** (confirmation required) which does the same reset and reopens the Settings pane.
+
 ## Usage
 
 - **Menu bar:** click the K10 Studio item for battery status, updated age, auto-sleep state,

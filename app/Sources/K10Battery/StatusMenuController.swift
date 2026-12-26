@@ -17,6 +17,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onRefresh: () -> Void
     private let onToggleLogin: () -> Void
     private let onOpenInputMonitoring: () -> Void
+    private let onResetInputMonitoring: () -> Void
     private let onMenuWillOpen: () -> Void
     private let onOpenLightingStudio: () -> Void
     private let onOpenSettings: () -> Void
@@ -29,6 +30,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         onRefresh: @escaping () -> Void,
         onToggleLogin: @escaping () -> Void,
         onOpenInputMonitoring: @escaping () -> Void,
+        onResetInputMonitoring: @escaping () -> Void,
         onMenuWillOpen: @escaping () -> Void,
         onOpenLightingStudio: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void,
@@ -38,6 +40,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         self.onRefresh = onRefresh
         self.onToggleLogin = onToggleLogin
         self.onOpenInputMonitoring = onOpenInputMonitoring
+        self.onResetInputMonitoring = onResetInputMonitoring
         self.onMenuWillOpen = onMenuWillOpen
         self.onOpenLightingStudio = onOpenLightingStudio
         self.onOpenSettings = onOpenSettings
@@ -171,6 +174,14 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             let grant = NSMenuItem(title: "Grant Input Monitoring…", action: #selector(openInputMonitoring), keyEquivalent: "")
             grant.target = self
             menu.addItem(grant)
+
+            let reset = NSMenuItem(
+                title: "Reset Input Monitoring Permission…",
+                action: #selector(resetInputMonitoring),
+                keyEquivalent: ""
+            )
+            reset.target = self
+            menu.addItem(reset)
         }
 
         menu.addItem(.separator())
@@ -240,6 +251,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     @objc private func refreshNow() { onRefresh() }
     @objc private func toggleLogin() { onToggleLogin() }
     @objc private func openInputMonitoring() { onOpenInputMonitoring() }
+    @objc private func resetInputMonitoring() { onResetInputMonitoring() }
     @objc private func openLightingStudio() { onOpenLightingStudio() }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func quit() { onQuit() }
