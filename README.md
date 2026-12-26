@@ -87,10 +87,10 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   the Batteries widget. The app keeps running (refresh, notifications and the widget keep
   working). Reopen **K10 Studio** from Applications or Spotlight to bring up Settings
   again and switch the menu bar item back on.
-- **Settings…** (⌘,) opens a window with notifications, disconnect alerts, menu bar
+- **Settings** (⌘,) opens a window with notifications, disconnect alerts, menu bar
   display mode, and the auto-sleep setting. **Done** (Return) closes it and returns to
   the main menu; Esc closes it too.
-- **Lighting Studio…** (⌘L) opens the Lighting Studio window. Build themes while on
+- **Lighting Studio** (⌘L) opens the Lighting Studio window. Build themes while on
   Bluetooth and push them when the keyboard is plugged in via USB-C in **Cable mode**.
 
 ## Lighting Studio
@@ -102,24 +102,27 @@ lighting is **USB cable mode only**: the studio works as a design tool on Blueto
 is plugged in via USB-C in Cable mode. No firmware is flashed; lighting writes are
 ordinary HFD lighting commands and persist on the keyboard.
 
-Open **Lighting Studio…** from the menu (⌘L):
+Open **Lighting Studio** from the menu (⌘L):
 
-- **Themes:** saved library with colour swatches; **New**, **Duplicate**, **Delete**.
-  Starter themes on first run: Yellow, Warm White, Ocean (Horizontal gradient),
-  Sunset (Breathing), Off. Every edit auto-saves to
+- **Themes rail:** saved library with a live mini-keyboard preview per theme; **New**,
+  **Duplicate**, **Delete**. Starter themes on first run: Yellow, Warm White, Ocean
+  (Horizontal gradient), Sunset (Breathing), Off. Every edit auto-saves to
   `~/Library/Application Support/K10Battery/themes.json`.
-- **Solid:** colour picker + hex field + brightness (0–15) → HFD Static.
-- **Per-key:** a to-scale K10 map (104 keys, 6 × 22 grid); click or drag to paint with a
-  brush colour, palette swatches and erase; **Fill**, two-colour **Gradient**
-  (horizontal/vertical), **Randomise** from the palette and **Reset**; brightness 0–15.
-  The right-Windows key has no controllable LED and is shown neutral.
+- **Live stage:** a realistic physical K10 ANSI keyboard layout (22.75 × 6 key units,
+  104 keys) that animates Solid colours and all 20 HFD effects, with brightness, speed
+  and direction reflected live.
+- **Solid:** colour picker + hex field + level-meter brightness (0–15) → HFD Static.
+- **Per-key:** click or drag on the physical keycaps to paint with a brush colour,
+  palette swatches and erase; **Fill**, two-colour **Gradient** (horizontal/vertical),
+  **Randomise** from the palette and **Reset**; brightness 0–15. The right-Windows key
+  has no controllable LED and is shown neutral.
 - **Effect:** Static, the 18 built-in HFD effects and **Off**, with only the controls
   each mode supports: colour, brightness (0–15), speed (0–15), direction
   (L→R / R→L / D→U / U→D).
 - **Apply to Keyboard:** writes the active mode of the selected theme (one write at a
-  time), shows "Applied ✓" or the error, and is disabled unless the USB HFD interface is
-  present. A theme keeps all three mode configurations, so switching Solid ↔ Per-key ↔
-  Effect never loses edits.
+  time), shows "Applied ✓" (fading after 2.5 s; errors after 5 s) and is disabled unless
+  the USB HFD interface is present. A theme keeps all three mode configurations, so
+  switching Solid ↔ Per-key ↔ Effect never loses edits.
 
 Protocol reference, effect table, layout quirks and live hardware verification results:
 [`docs/lighting-studio.md`](docs/lighting-studio.md).
@@ -146,7 +149,7 @@ open "/Applications/K10 Studio.app"
 On first launch macOS opens the Input Monitoring pane; enable **K10 Studio**
 (accept *Quit & Reopen* if prompted). The menu bar item then shows the battery
 icon and percentage (red at ≤20%). Click it for status, battery history,
-**Refresh Now**, **Lighting Studio…**, **Settings…**, **Launch at Login**, and **Quit**.
+**Refresh Now**, **Lighting Studio**, **Settings**, **Launch at Login**, and **Quit**.
 
 Tests:
 

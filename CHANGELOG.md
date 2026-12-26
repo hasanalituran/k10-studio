@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- “Last seen” in the disconnected menu (and in disconnect notifications) showed the last
+  battery-read time (`updatedAt`), which could be hours old, instead of when the keyboard
+  was last connected/seen. `RefreshStateMachine` now tracks `lastSeenAt` (updated on
+  attach, detach, keyboard activity and successful reads) and the app persists it as
+  `lastSeen` in UserDefaults; older installs migrate from `lastUpdated`.
 - Theme loading is bounded: a `themes.json` larger than 1 MiB is rejected without being
   read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
   with more than 144 entries fails decode, so a huge or corrupt file cannot cause
@@ -36,6 +41,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Lighting Studio redesigned as **Spotlight Stage**: a charcoal dark three-pane window
+  (theme rail with live mini-keyboard previews, centre live stage, context inspector,
+  and matching 58 pt footers in the sidebar and main pane). The stage renders the real
+  K10 ANSI physical layout (22.75 × 6 key units: F-row groups, 2u Backspace, 1.5u Tab
+  and `\`, 1.75u Caps, 2.25u Enter, 2.25u/2.75u Shifts, 6.25u Space, nav cluster and a
+  numpad with tall `+`/Enter and wide `0`) instead of an equal-cell grid, with animated
+  previews for every Solid colour and all 20 HFD effects; per-key editing paints on the
+  physical keycaps. Sliders use a 16-segment level-meter strip. The “Applied ✓” result
+  fades after 2.5 s (errors after 5 s) and clears immediately on edit, selection or a
+  new apply. Menu items read “Lighting Studio” and “Settings” without trailing ellipses.
 - Renamed the app to **K10 Studio**: display/bundle name, app bundle
   (`/Applications/K10 Studio.app`), window/menu strings and docs. The bundle id
   (`dev.hasanalituran.k10battery`), executable target, UserDefaults and Application
@@ -59,6 +74,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Lighting Studio presentation modules: physical `K10Layout.keyFrames` /
+  `keyIndex(atUnitX:unitY:)`, `LightingPreview` (per-key colour sampling for Solid and
+  every EffectCatalog value), `StudioTheme`, `LightingKeyboardStage`,
+  `LightingStudioInspector`; tests cover the physical layout (row widths, bounds,
+  overlap, hit-testing), every effect's 104-colour output, result auto-dismiss, and
+  last-seen tracking/presentation/persistence seeding.
 - App icon: charcoal macOS icon tile with a bold white “K10” wordmark for K10 Studio —
   the 1 is an upright battery outline with green charge and a terminal nub, the 0 is a
   full-colour RGB hue ring (`AppIcon.icns`, 16–1024 px, wired via `CFBundleIconFile`).
