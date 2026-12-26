@@ -97,6 +97,12 @@ jobs:
             echo
             echo "Drag **K10 Studio** from the DMG into **Applications**, then grant Input Monitoring when prompted."
             echo
+            echo "If macOS still rejects the ad-hoc build after right-click Open / Open Anyway, clear quarantine:"
+            echo '```sh'
+            echo 'xattr -dr com.apple.quarantine "/Applications/K10 Studio.app"'
+            echo 'open "/Applications/K10 Studio.app"'
+            echo '```'
+            echo
             echo "Verify the download:"
             echo '```sh'
             echo "shasum -a 256 -c K10-Studio-*.dmg.sha256"

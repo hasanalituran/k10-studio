@@ -26,7 +26,9 @@ submitted yet and the current developer build is not App Store compliant. Known 
   GitHub Releases. It is currently ad-hoc signed (Apple Development locally / ad-hoc in CI)
   because a paid Apple Developer account is not configured yet; users must approve the
   first launch via Gatekeeper (right-click Open or System Settings → Privacy & Security →
-  Open Anyway). See the README install section.
+  Open Anyway), or clear quarantine with
+  `xattr -dr com.apple.quarantine "/Applications/K10 Studio.app"` if macOS keeps rejecting
+  the ad-hoc signature. See the README install section.
 - `scripts/package.sh` produces `dist/K10-Studio-<version>.dmg` and `.dmg.sha256`. When a
   Developer ID Application certificate and notarization credentials are configured, it
   signs with hardened runtime + timestamp, notarizes with `notarytool`, staples, and

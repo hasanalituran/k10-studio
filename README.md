@@ -83,9 +83,15 @@ Download `K10-Studio-<version>.dmg` from
    shasum -a 256 -c K10-Studio-*.dmg.sha256
    ```
 2. Open the DMG and drag **K10 Studio** into **Applications**.
-3. **Gatekeeper note:** current public builds are ad-hoc signed and not notarized (a paid Apple Developer account with a
-   Developer ID certificate is not yet configured). On first launch, right-click
-   **K10 Studio → Open**, or approve it in **System Settings → Privacy & Security → Open Anyway**.
+3. **Gatekeeper note:** current public builds are ad-hoc signed and not notarized (a paid
+   Apple Developer account with a Developer ID certificate is not yet configured). On first
+   launch, right-click **K10 Studio → Open**, or approve it in **System Settings → Privacy &
+   Security → Open Anyway**. If macOS still shows “Apple could not verify …”, clear the
+   downloaded quarantine flag:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/K10 Studio.app"
+   open "/Applications/K10 Studio.app"
+   ```
    Future releases will sign and notarize automatically when signing credentials are configured.
 4. Launch **K10 Studio** from Applications. macOS prompts for **Input Monitoring** (required to
    read the keyboard's HID battery/status reports); enable it in **System Settings → Privacy &
