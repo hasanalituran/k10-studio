@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Swift version
+        run: swift --version
+      - name: Test
+        run: swift test --package-path app
+      - name: Test (app-store flags)
+        run: swift test --package-path app -Xswiftc -DAPP_STORE_BUILD
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          any_secret=0
+          all_secrets=1
+          for value in "$DEVELOPER_ID_P12_BASE64" "$DEVELOPER_ID_P12_PASSWORD" "$NOTARY_APPLE_ID" "$NOTARY_TEAM_ID" "$NOTARY_PASSWORD"; do
+            if [[ -n "$value" ]]; then
+              any_secret=1
+            else
+              all_secrets=0
+            fi
+          done
+          if [[ "$any_secret" -eq 1 && "$all_secrets" -eq 0 ]]; then
+            echo "::error::Signing secrets are partially configured; set all of DEVELOPER_ID_P12_BASE64, DEVELOPER_ID_P12_PASSWORD, NOTARY_APPLE_ID, NOTARY_TEAM_ID, NOTARY_PASSWORD or none."
+            exit 1
+          fi
+
+          notarized=false
+          keychain_path=""
+          cleanup() {
+            if [[ -n "$keychain_path" ]]; then
+              security list-keychains -d user -s login.keychain-db || true
+              security delete-keychain "$keychain_path" || true
+            fi
+          }
+          trap cleanup EXIT
+
+          if [[ "$all_secrets" -eq 1 ]]; then
+            keychain_path="$RUNNER_TEMP/k10-signing.keychain-db"
+            keychain_password="$(openssl rand -hex 16)"
+            security create-keychain -p "$keychain_password" "$keychain_path"
+            security set-keychain-settings -lut 21600 "$keychain_path"
+            security unlock-keychain -p "$keychain_password" "$keychain_path"
+            cert_path="$RUNNER_TEMP/developer-id.p12"
+            echo "$DEVELOPER_ID_P12_BASE64" | base64 --decode > "$cert_path"
+            security import "$cert_path" -k "$keychain_path" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain_path" >/dev/null
+            security list-keychains -d user -s "$keychain_path" login.keychain-db
+            rm -f "$cert_path"
+            identity="$(security find-identity -v -p codesigning "$keychain_path" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+            if [[ -z "$identity" ]]; then
+              echo "::error::Developer ID Application identity not found in imported certificate."
+              exit 1
+            fi
+            SIGN_IDENTITY="$identity" REQUIRE_NOTARIZATION=1 ./scripts/package.sh
+            notarized=true
+          else
+            SIGN_IDENTITY="-" ./scripts/package.sh
+          fi
+
+          {
+            echo "## K10 Studio ${TAG#v}"
+            echo
+            if [[ "$notarized" == "true" ]]; then
+              echo "Signed with a Developer ID Application certificate and notarized by Apple."
+            else
+              echo "> **Not notarized:** this build is ad-hoc signed. On first launch, right-click K10 Studio → Open, or approve it in System Settings → Privacy & Security → Open Anyway."
+            fi
+            echo
+            echo "Drag **K10 Studio** from the DMG into **Applications**, then grant Input Monitoring when prompted."
+            echo
+            echo "Verify the download:"
+            echo '```sh'
+            echo "shasum -a 256 -c K10-Studio-*.dmg.sha256"
+            echo '```'
+            echo
+            echo "See the [CHANGELOG](https://github.com/${{ github.repository }}/blob/${TAG}/CHANGELOG.md) for changes."
+          } > release-notes.md
+
+          gh release create "$TAG" dist/*.dmg dist/*.sha256 --title "K10 Studio ${TAG#v}" --notes-file release-notes.md
