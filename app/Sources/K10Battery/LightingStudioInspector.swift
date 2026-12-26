@@ -52,7 +52,7 @@ struct LightingStudioInspector: View {
 
     private func brightnessGroup(title: String, value: UInt8, onChange: @escaping (Int) -> Void) -> some View {
         StudioInspectorGroup(title: title, trailing: "\(value)") {
-            StudioSlider(value: Int(value), range: 0...15, onChange: onChange)
+            StudioSlider(value: Int(value), range: 0...15, label: title, onChange: onChange)
             rangeEnds
         }
     }
@@ -63,7 +63,7 @@ struct LightingStudioInspector: View {
     private func solidInspector(_ theme: LightingTheme) -> some View {
         StudioInspectorGroup(title: "Colour") {
             HStack(spacing: 10) {
-                StudioColorWell(color: theme.solid.color, size: 46) { color in
+                StudioColorWell(color: theme.solid.color) { color in
                     model.updateSelected { $0.solid.color = color }
                 }
                 .frame(width: 46, height: 46)
@@ -93,7 +93,7 @@ struct LightingStudioInspector: View {
     private func perKeyInspector(_ theme: LightingTheme) -> some View {
         StudioInspectorGroup(title: "Brush") {
             HStack(spacing: 10) {
-                StudioColorWell(color: model.brushColor, size: 46) { color in
+                StudioColorWell(color: model.brushColor) { color in
                     model.brushColor = color
                     model.erasing = false
                 }
@@ -136,14 +136,14 @@ struct LightingStudioInspector: View {
 
         StudioInspectorGroup(title: "Gradient") {
             HStack(spacing: 8) {
-                StudioColorWell(color: model.gradientStart, size: 32) { color in
+                StudioColorWell(color: model.gradientStart) { color in
                     model.gradientStart = color
                 }
                 .frame(width: 32, height: 32)
                 Image(systemName: "arrow.right")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(StudioTheme.muted)
-                StudioColorWell(color: model.gradientEnd, size: 32) { color in
+                StudioColorWell(color: model.gradientEnd) { color in
                     model.gradientEnd = color
                 }
                 .frame(width: 32, height: 32)
@@ -158,11 +158,11 @@ struct LightingStudioInspector: View {
                 .padding(.vertical, 6)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(0.09))
+                        .fill(StudioTheme.surfaceStrong)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                        .strokeBorder(StudioTheme.strokeStrong, lineWidth: 1)
                 )
             }
             StudioSegmented(
@@ -202,11 +202,11 @@ struct LightingStudioInspector: View {
             .frame(height: 178)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.white.opacity(0.022))
+                    .fill(StudioTheme.insetSurface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 1)
+                    .strokeBorder(StudioTheme.stroke, lineWidth: 1)
             )
         }
 
@@ -214,7 +214,7 @@ struct LightingStudioInspector: View {
             if definition.hasColor {
                 StudioInspectorGroup(title: "Colour") {
                     HStack(spacing: 10) {
-                        StudioColorWell(color: theme.effect.resolvedColor, size: 46) { color in
+                        StudioColorWell(color: theme.effect.resolvedColor) { color in
                             model.updateSelected { $0.effect.color = color }
                         }
                         .frame(width: 46, height: 46)
@@ -280,7 +280,7 @@ private struct EffectListRow: View {
             .frame(height: 26)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color.white.opacity(isSelected ? 0.09 : hovering ? 0.045 : 0))
+                    .fill(isSelected ? StudioTheme.surfaceStrong : (hovering ? StudioTheme.surface : Color.clear))
             )
             .contentShape(Rectangle())
         }
@@ -303,12 +303,12 @@ private struct DirectionButton: View {
                 .frame(maxWidth: .infinity, minHeight: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.white.opacity(isSelected ? 0.11 : hovering ? 0.055 : 0.03))
+                        .fill(isSelected ? StudioTheme.selectedSurface : (hovering ? StudioTheme.surface : StudioTheme.insetSurface))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(
-                            Color.white.opacity(isSelected ? 0.14 : hovering ? 0.1 : 0.055),
+                            isSelected ? StudioTheme.strokeStrong : (hovering ? StudioTheme.strokeStrong : StudioTheme.stroke),
                             lineWidth: 1
                         )
                 )

@@ -40,7 +40,6 @@ struct LightingStudioView: View {
         }
         .background(StudioTheme.windowBackground)
         .frame(minWidth: 1140, minHeight: 700)
-        .preferredColorScheme(.dark)
         .alert("Delete “\(model.selectedTheme?.name ?? "theme")”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { model.deleteSelected() }
             Button("Cancel", role: .cancel) {}
@@ -189,7 +188,7 @@ struct LightingStudioView: View {
                     .frame(height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.white.opacity(selected ? 0.11 : 0))
+                            .fill(selected ? StudioTheme.selectedSurface : Color.clear)
                     )
                     .contentShape(Rectangle())
                 }
@@ -199,18 +198,18 @@ struct LightingStudioView: View {
         .padding(3)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.white.opacity(0.04))
+                .fill(StudioTheme.surface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.055), lineWidth: 1)
+                .strokeBorder(StudioTheme.stroke, lineWidth: 1)
         )
     }
 
     private var stageArea: some View {
         ZStack {
             LinearGradient(
-                colors: [Color(hex: 0x111319), Color(hex: 0x0E1014)],
+                colors: [StudioTheme.stageTop, StudioTheme.stageBottom],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -243,7 +242,10 @@ struct LightingStudioView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(StudioTheme.muted)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(0)
             }
+            .layoutPriority(0)
 
             Spacer(minLength: 0)
 
@@ -253,13 +255,15 @@ struct LightingStudioView: View {
                     case .applied:
                         Text("Applied ✓")
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Color(hex: 0x6EDB8B))
+                            .foregroundStyle(StudioTheme.successText)
                             .transition(.opacity)
                     case .failed(let message):
                         Text(message)
                             .font(.system(size: 11.5))
-                            .foregroundStyle(Color(hex: 0xFF8C8C))
+                            .foregroundStyle(StudioTheme.dangerText)
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 190, alignment: .trailing)
                             .transition(.opacity)
                     }
                 }
@@ -287,7 +291,9 @@ struct LightingStudioView: View {
                 .keyboardShortcut(.return, modifiers: [.command])
                 .disabled(!model.usbReady || model.isApplying)
                 .opacity(model.usbReady && !model.isApplying ? 1 : 0.45)
+                .fixedSize()
             }
+            .layoutPriority(1)
         }
         .padding(.horizontal, 20)
         .frame(height: 58)
@@ -315,7 +321,7 @@ private struct SidebarThemeCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .strokeBorder(Color.white.opacity(isSelected ? 0.22 : 0.09), lineWidth: 1)
+                            .strokeBorder(isSelected ? StudioTheme.activeStroke : StudioTheme.stroke, lineWidth: 1)
                     )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(theme.name.isEmpty ? "Untitled" : theme.name)
@@ -332,11 +338,11 @@ private struct SidebarThemeCard: View {
             .padding(.horizontal, 8)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(0.065) : (hovering ? Color.white.opacity(0.035) : Color.clear))
+                    .fill(isSelected ? StudioTheme.selectedSurface : (hovering ? StudioTheme.surface : Color.clear))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(isSelected ? Color.white.opacity(0.1) : Color.clear, lineWidth: 1)
+                    .strokeBorder(isSelected ? StudioTheme.strokeStrong : Color.clear, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }
@@ -366,18 +372,18 @@ private struct SidebarActionButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(isDestructive && hovering && isEnabled ? Color(hex: 0xFF8B8B) : StudioTheme.text)
+            .foregroundStyle(isDestructive && hovering && isEnabled ? StudioTheme.destructiveText : StudioTheme.text)
             .frame(maxWidth: .infinity, minHeight: 30)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(hovering && isEnabled ? 0.075 : 0.035))
+                    .fill(hovering && isEnabled ? StudioTheme.surfaceStrong : StudioTheme.surface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(
                         isDestructive && hovering && isEnabled
                             ? StudioTheme.red.opacity(0.3)
-                            : (hovering && isEnabled ? Color.white.opacity(0.14) : Color.white.opacity(0.065)),
+                            : (hovering && isEnabled ? StudioTheme.strokeStrong : StudioTheme.stroke),
                         lineWidth: 1
                     )
             )

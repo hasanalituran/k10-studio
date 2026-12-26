@@ -87,9 +87,10 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   the Batteries widget. The app keeps running (refresh, notifications and the widget keep
   working). Reopen **K10 Studio** from Applications or Spotlight to bring up Settings
   again and switch the menu bar item back on.
-- **Settings** (⌘,) opens a window with notifications, disconnect alerts, menu bar
-  display mode, and the auto-sleep setting. **Done** (Return) closes it and returns to
-  the main menu; Esc closes it too.
+- **Settings** (⌘,) opens a window styled to match Lighting Studio, with notifications,
+  disconnect alerts, menu bar display mode, the auto-sleep setting, and **Appearance**
+  (System / Light / Dark, default Dark; applies to both windows, alerts and the status
+  menu). **Done** (Return) closes it and returns to the main menu; Esc closes it too.
 - **Lighting Studio** (⌘L) opens the Lighting Studio window. Build themes while on
   Bluetooth and push them when the keyboard is plugged in via USB-C in **Cable mode**.
 
@@ -110,7 +111,8 @@ Open **Lighting Studio** from the menu (⌘L):
   `~/Library/Application Support/K10Battery/themes.json`.
 - **Live stage:** a realistic physical K10 ANSI keyboard layout (22.75 × 6 key units,
   104 keys) that animates Solid colours and all 20 HFD effects, with brightness, speed
-  and direction reflected live.
+  and direction reflected live. Follows the Settings **Appearance** choice with a
+  designed light palette as well as the default dark one.
 - **Solid:** colour picker + hex field + level-meter brightness (0–15) → HFD Static.
 - **Per-key:** click or drag on the physical keycaps to paint with a brush colour,
   palette swatches and erase; **Fill**, two-colour **Gradient** (horizontal/vertical),

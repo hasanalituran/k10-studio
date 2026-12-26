@@ -12,7 +12,17 @@ All notable changes to this project are documented here. The format follows
   battery-read time (`updatedAt`), which could be hours old, instead of when the keyboard
   was last connected/seen. `RefreshStateMachine` now tracks `lastSeenAt` (updated on
   attach, detach, keyboard activity and successful reads) and the app persists it as
-  `lastSeen` in UserDefaults; older installs migrate from `lastUpdated`.
+  `lastSeen` in UserDefaults; older installs migrate from `lastUpdated`. Live-read
+  success and detach persist the paired percent/updatedAt/lastSeen together; key
+  activity throttles `lastSeen` writes to once per 30 s; when percent is unknown the
+  menu and notification still show the last-seen time; seeding prefers the newer of
+  `lastSeen` and a downgrade-updated `lastUpdated`.
+- Studio polish fixes from review: the hex field syncs external colour changes even
+  while focused (no stale-text overwrite); the animated keyboard lowers its frame rate
+  (12 fps Solid, 24 fps Effect), respects Reduce Motion and releases its window/timelines
+  on close; sliders take keyboard arrows and VoiceOver adjustment; swatches are
+  labelled; Back and forth preview honours direction; bottom-bar controls keep their
+  width at the minimum window size; menu titles in docs/comments match the UI.
 - Theme loading is bounded: a `themes.json` larger than 1 MiB is rejected without being
   read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
   with more than 144 entries fails decode, so a huge or corrupt file cannot cause
@@ -41,6 +51,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Settings window matches the Studio design: shared semantic light/dark tokens, brand
+  header, quiet section groups with inset rows, Studio toggle switches, compact menu
+  pickers, the same 58 pt footer with hairline and primary Done button. Added an
+  **Appearance** section (**System / Light / Dark**, default Dark) persisted in
+  UserDefaults and applied app-wide via `NSApp.appearance`, including the status menu
+  and alerts. Lighting Studio now has a real light palette (light chrome, white
+  keycaps on a soft grey deck, dark primary button) and no longer forces dark.
 - Lighting Studio redesigned as **Spotlight Stage**: a charcoal dark three-pane window
   (theme rail with live mini-keyboard previews, centre live stage, context inspector,
   and matching 58 pt footers in the sidebar and main pane). The stage renders the real
@@ -74,6 +91,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `AppAppearance` (System / Light / Dark) with UserDefaults persistence, dynamic
+  `StudioTheme` tokens for both appearances, and a rebuilt `SettingsView` using shared
+  Studio components. Tests cover appearance defaults/round-trip/fallback, dynamic token
+  resolution for light and dark, SettingsStore appearance sync, unknown-percent
+  last-seen presentation, back-and-forth direction preview and failure result
+  auto-dismiss.
 - Lighting Studio presentation modules: physical `K10Layout.keyFrames` /
   `keyIndex(atUnitX:unitY:)`, `LightingPreview` (per-key colour sampling for Solid and
   every EffectCatalog value), `StudioTheme`, `LightingKeyboardStage`,

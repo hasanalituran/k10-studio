@@ -147,7 +147,8 @@ enum LightingPreview {
 
         case 0x13: // Back and forth
             let axis = (directionValue == 2 || directionValue == 3) ? ny : nx
-            let position = 0.5 - 0.5 * cos(t * 1.5)
+            let phase = 0.5 - 0.5 * cos(t * 1.5)
+            let position = sign < 0 ? 1 - phase : phase
             let band = max(0, 1 - abs(axis - position) * 6)
             return scaledBase(brightness * (0.14 + 0.86 * band * band))
 

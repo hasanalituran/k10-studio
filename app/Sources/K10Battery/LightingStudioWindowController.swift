@@ -1,7 +1,11 @@
 import AppKit
 import SwiftUI
 
-final class LightingStudioWindowController: NSWindowController {
+final class LightingStudioWindowController: NSWindowController, NSWindowDelegate {
+    /// Called when the user closes the window so the owner can release this controller
+    /// (tearing down the SwiftUI timelines instead of keeping them scheduled).
+    var onClose: (() -> Void)?
+
     init(model: LightingStudioModel) {
         let hosting = NSHostingController(rootView: LightingStudioView(model: model))
         let window = NSWindow(contentViewController: hosting)
@@ -10,15 +14,19 @@ final class LightingStudioWindowController: NSWindowController {
         window.setContentSize(NSSize(width: 1280, height: 800))
         window.minSize = NSSize(width: 1140, height: 700)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(srgbRed: 0.047, green: 0.051, blue: 0.067, alpha: 1)
+        window.backgroundColor = StudioTheme.windowNSColor
         window.titlebarAppearsTransparent = true
         window.center()
         super.init(window: window)
+        window.delegate = self
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        onClose?()
     }
 
     func present() {

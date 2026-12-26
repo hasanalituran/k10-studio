@@ -65,6 +65,19 @@ final class AppDelegatePersistenceTests: XCTestCase {
         XCTAssertEqual(state.updatedAt, updated)
     }
 
+    func testSeedStatePrefersNewerLastUpdatedWhenDowngradedThenUpgraded() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let olderSeen = now.addingTimeInterval(-10_800)
+        let newerRead = now.addingTimeInterval(-600)
+        defaults.set(55, forKey: AppConfig.DefaultsKey.lastPercent)
+        defaults.set(newerRead, forKey: AppConfig.DefaultsKey.lastUpdated)
+        defaults.set(olderSeen, forKey: AppConfig.DefaultsKey.lastSeen)
+
+        var state = RefreshStateMachine(now: now)
+        AppDelegate.seedState(&state, from: defaults)
+        XCTAssertEqual(state.lastSeenAt, newerRead)
+    }
+
     func testSeedStateIgnoresMissingOrCorruptValues() {
         defaults.set("not a date", forKey: AppConfig.DefaultsKey.lastUpdated)
         defaults.set("not a date", forKey: AppConfig.DefaultsKey.lastSeen)

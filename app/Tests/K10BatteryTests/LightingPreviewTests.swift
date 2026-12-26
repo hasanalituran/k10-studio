@@ -47,6 +47,28 @@ final class LightingPreviewTests: XCTestCase {
         XCTAssertNotEqual(t0, LightingPreview.effectColors(fast, time: 0.4))
     }
 
+    func testBackAndForthHonoursDirection() {
+        let ltr = BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 8, direction: 0)
+        let rtl = BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 8, direction: 1)
+        let dtl = BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 8, direction: 2)
+        let dtu = BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 8, direction: 3)
+        let t = 0.5
+        let a = LightingPreview.effectColors(ltr, time: t)
+        let b = LightingPreview.effectColors(rtl, time: t)
+        let c = LightingPreview.effectColors(dtl, time: t)
+        let d = LightingPreview.effectColors(dtu, time: t)
+        XCTAssertNotEqual(a, b)
+        XCTAssertNotEqual(c, d)
+    }
+
+    func testSolidPulseIsTimeBasedButUniform() {
+        let t0 = LightingPreview.solidColors(color: .yellow, brightness: 10, time: 0)
+        let t1 = LightingPreview.solidColors(color: .yellow, brightness: 10, time: 1.2)
+        XCTAssertEqual(Set(t0.map(\.hex)).count, 1)
+        XCTAssertEqual(Set(t1.map(\.hex)).count, 1)
+        XCTAssertNotEqual(t0[0], t1[0])
+    }
+
     func testSpectrumCycleVariesAcrossKeys() {
         let effect = BuiltInEffect(value: 0x08, color: nil, brightness: 15, speed: 8, direction: 0)
         let colors = LightingPreview.effectColors(effect, time: 0.6)

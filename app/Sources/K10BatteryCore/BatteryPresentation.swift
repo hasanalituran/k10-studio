@@ -106,9 +106,12 @@ public enum BatteryPresentation {
 
         guard snapshot.connected else {
             let detail: String? = {
-                guard let percent = snapshot.percent,
-                      let seenAt = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
-                return "Last seen: \(percent)%, \(relativeTime(from: seenAt, to: now))"
+                if let percent = snapshot.percent {
+                    guard let seenAt = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
+                    return "Last seen: \(percent)%, \(relativeTime(from: seenAt, to: now))"
+                }
+                guard let seenAt = snapshot.lastSeenAt else { return nil }
+                return "Last seen: \(relativeTime(from: seenAt, to: now))"
             }()
             return MenuPresentation(
                 title: title,

@@ -88,6 +88,19 @@ final class LightingStudioModelTests: XCTestCase {
         XCTAssertFalse(model.isApplying)
     }
 
+    func testFailedResultClearsAfterDelay() throws {
+        let harness = StudioTestHarness()
+        let model = try harness.makeModel(usbPresent: true, resultDismissDelay: 0.05)
+        model.applySelected()
+        harness.writer.completeLast(with: .failure(.deviceUnavailable))
+        XCTAssertEqual(model.lastResult, .failed(HFDWriteError.deviceUnavailable.message))
+        let expectation = expectation(description: "failure clears")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { expectation.fulfill() }
+        wait(for: [expectation], timeout: 1.0)
+        XCTAssertNil(model.lastResult)
+        XCTAssertFalse(model.isApplying)
+    }
+
     func testEditingOrSelectingClearsResultImmediately() throws {
         let harness = StudioTestHarness()
         let model = try harness.makeModel(usbPresent: true)

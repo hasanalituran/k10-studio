@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var history: BatteryHistory
     private var disconnectPolicy: DisconnectNotificationPolicy
     private var menuBarDisplayMode: MenuBarDisplayMode
+    private var appearance: AppAppearance
     private var notificationsEnabled: Bool
     private var disconnectNotificationsEnabled: Bool
     private var keepAwakeAutoSleep: Bool?
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var startedReader = false
     private var loginEnabled = LoginItem.isEnabled
     private var lastRendered: StatusMenuController.MenuContext?
+    private var lastActivityPersistAt: Date?
 
     override init() {
         state = RefreshStateMachine(now: Date())
@@ -41,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         disconnectNotificationsEnabled = defaults.object(forKey: AppConfig.DefaultsKey.disconnectNotifications) as? Bool ?? false
         menuBarDisplayMode = defaults.string(forKey: AppConfig.DefaultsKey.menuBarDisplayMode)
             .flatMap(MenuBarDisplayMode.init(rawValue:)) ?? .iconAndPercent
+        appearance = AppAppearance.load(from: defaults)
         alertPolicy = Self.load(BatteryAlertPolicy.self, key: AppConfig.DefaultsKey.alertPolicy) ?? BatteryAlertPolicy()
         history = Self.load(BatteryHistory.self, key: AppConfig.DefaultsKey.history) ?? BatteryHistory()
         disconnectPolicy = DisconnectNotificationPolicy(
@@ -63,13 +66,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             state.seedLastKnown(percent: percent, at: updated)
         }
         if let lastSeen = defaults.object(forKey: AppConfig.DefaultsKey.lastSeen) as? Date {
-            state.seedLastSeen(at: lastSeen)
+            state.seedLastSeen(at: lastUpdated.map { max(lastSeen, $0) } ?? lastSeen)
         } else if let updated = lastUpdated {
             state.seedLastSeen(at: updated)
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        applyAppearance()
         menuController = StatusMenuController(
             onRefresh: { [weak self] in self?.refreshNow() },
             onToggleLogin: { [weak self] in self?.toggleLogin() },
@@ -226,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
                 self.log.info("live battery: \(state.livePercent, privacy: .public)% (cached report \(state.cachedPercent, privacy: .public)%)")
                 self.apply(self.state.liveReadSucceeded(state.livePercent, at: Date()))
                 if self.state.verified {
-                    self.persistLastSeen()
+                    self.persistLastKnown()
                 }
             case .failure(let failure):
                 self.log.info("live battery unavailable (\(failure.message, privacy: .public)); falling back")
@@ -254,10 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         defaults.set(updatedAt, forKey: AppConfig.DefaultsKey.lastUpdated)
     }
 
-    private func persistLastSeen() {
-        guard let lastSeen = state.lastSeenAt else { return }
-        UserDefaults.standard.set(lastSeen, forKey: AppConfig.DefaultsKey.lastSeen)
-    }
+
 
     private func persistAlertPolicy() {
         if let data = try? JSONEncoder().encode(alertPolicy) {
@@ -320,6 +321,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         render()
     }
 
+    private func setAppearance(_ value: AppAppearance) {
+        appearance = value
+        value.save(to: .standard)
+        applyAppearance()
+        render()
+    }
+
+    private func applyAppearance() {
+        NSApp.appearance = appearance.nsAppearance
+    }
+
     // MARK: - Lighting Studio window
 
     private func openLightingStudio() {
@@ -328,6 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             return
         }
         let controller = LightingStudioWindowController(model: lightingModel)
+        controller.onClose = { [weak self] in self?.lightingWindow = nil }
         lightingWindow = controller
         controller.present()
     }
@@ -344,12 +357,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             notificationsEnabled: notificationsEnabled,
             disconnectNotificationsEnabled: disconnectNotificationsEnabled,
             menuBarDisplayMode: menuBarDisplayMode,
-            autoSleep: effectiveAutoSleepState()
+            autoSleep: effectiveAutoSleepState(),
+            appearance: appearance
         )
         store.onNotificationsChange = { [weak self] enabled in self?.setNotificationsEnabled(enabled) }
         store.onDisconnectChange = { [weak self] enabled in self?.setDisconnectNotificationsEnabled(enabled) }
         store.onMenuBarDisplayModeChange = { [weak self] mode in self?.setMenuBarDisplayMode(mode) }
         store.onSelectAutoSleep = { [weak self] setting in self?.autoSleepSelected(setting) }
+        store.onAppearanceChange = { [weak self] value in self?.setAppearance(value) }
         let controller = SettingsWindowController(store: store) { [weak self] in
             self?.finishSettings()
         }
@@ -517,7 +532,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             notificationsEnabled: notificationsEnabled,
             disconnectNotificationsEnabled: disconnectNotificationsEnabled,
             menuBarDisplayMode: menuBarDisplayMode,
-            autoSleep: autoSleepView
+            autoSleep: autoSleepView,
+            appearance: appearance
         )
         guard context != lastRendered else { return }
         lastRendered = context
@@ -533,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         notifier.removeDisconnectNotification()
         lastAutoRefreshAt = now
         apply(state.deviceAttached(at: now))
-        persistLastSeen()
+        persistLastKnown()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             self?.queryKeepAwakeState()
         }
@@ -544,12 +560,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         let now = Date()
         disconnectPolicy.deviceDetached(at: now)
         apply(state.deviceDetached(at: now))
-        persistLastSeen()
+        persistLastKnown()
     }
 
     func hidReaderActivity() {
-        state.noteActivity(at: Date())
-        persistLastSeen()
+        let now = Date()
+        state.noteActivity(at: now)
+        // Key/consumer reports arrive continuously while typing; persist at most every 30 s.
+        if let last = lastActivityPersistAt, now.timeIntervalSince(last) < 30 { return }
+        lastActivityPersistAt = now
+        persistLastKnown()
     }
 
     func hidReaderRefreshAck() {

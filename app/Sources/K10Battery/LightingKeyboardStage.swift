@@ -25,6 +25,7 @@ private func scaledColor(_ color: LightingColor, by factor: Double) -> LightingC
 struct KeyboardStageContent: View {
     @ObservedObject var model: LightingStudioModel
     let theme: LightingTheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -53,14 +54,14 @@ struct KeyboardStageContent: View {
             for color in theme.perKey.colors where color != .black {
                 r += Double(color.r); g += Double(color.g); b += Double(color.b); count += 1
             }
-            guard count > 0 else { return Color.white.opacity(0.3) }
+            guard count > 0 else { return StudioTheme.selectedFill.opacity(0.3) }
             return Color(.sRGB, red: r / count / 255, green: g / count / 255, blue: b / count / 255, opacity: 1)
         case .effect:
             let definition = EffectCatalog.definition(for: theme.effect.value)
             if let definition, definition.hasColor {
                 return theme.effect.resolvedColor.swiftUIColor
             }
-            return Color(hex: 0x5856D6)
+            return StudioTheme.defaultAccent
         }
     }
 
@@ -79,33 +80,47 @@ struct KeyboardStageContent: View {
 
             switch theme.activeMode {
             case .solid:
-                TimelineView(.periodic(from: .now, by: 1.0 / 20.0)) { timeline in
+                if reduceMotion {
                     KeyboardCanvas(colors: LightingPreview.solidColors(
                         color: theme.solid.color,
                         brightness: theme.solid.brightness,
-                        time: timeline.date.timeIntervalSinceReferenceDate
+                        time: 0
                     ))
+                    .padding(22)
+                } else {
+                    TimelineView(.periodic(from: .now, by: 1.0 / 12.0)) { timeline in
+                        KeyboardCanvas(colors: LightingPreview.solidColors(
+                            color: theme.solid.color,
+                            brightness: theme.solid.brightness,
+                            time: timeline.date.timeIntervalSinceReferenceDate
+                        ))
+                    }
+                    .padding(22)
                 }
-                .padding(22)
             case .perKey:
                 PerKeyKeyboardView(model: model, theme: theme)
                     .padding(22)
             case .effect:
-                TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { timeline in
-                    KeyboardCanvas(colors: LightingPreview.effectColors(
-                        theme.effect,
-                        time: timeline.date.timeIntervalSinceReferenceDate
-                    ))
+                if reduceMotion {
+                    KeyboardCanvas(colors: LightingPreview.effectColors(theme.effect, time: 0.37))
+                        .padding(22)
+                } else {
+                    TimelineView(.periodic(from: .now, by: 1.0 / 24.0)) { timeline in
+                        KeyboardCanvas(colors: LightingPreview.effectColors(
+                            theme.effect,
+                            time: timeline.date.timeIntervalSinceReferenceDate
+                        ))
+                    }
+                    .padding(22)
                 }
-                .padding(22)
             }
         }
         .frame(width: width, height: height)
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.075), lineWidth: 1)
+                .strokeBorder(StudioTheme.stroke, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.32), radius: 18, x: 0, y: 10)
+        .shadow(color: StudioTheme.keyboardShadow, radius: 18, x: 0, y: 10)
     }
 
     @ViewBuilder
@@ -190,10 +205,10 @@ struct KeyboardCanvas: View {
                 let isLit = !dead && color != .black && color.luminance > 0.01
 
                 if dead {
-                    context.fill(path, with: .color(Color.white.opacity(0.04)))
+                    context.fill(path, with: .color(StudioTheme.keyCapDead))
                     context.stroke(
                         path,
-                        with: .color(Color.white.opacity(0.1)),
+                        with: .color(StudioTheme.strokeStrong),
                         style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                     )
                 } else if isLit {
@@ -208,10 +223,10 @@ struct KeyboardCanvas: View {
                             endPoint: CGPoint(x: rect.midX, y: rect.maxY)
                         )
                     )
-                    context.stroke(path, with: .color(Color.white.opacity(0.2)), lineWidth: 1)
+                    context.stroke(path, with: .color(StudioTheme.litStroke), lineWidth: 1)
                 } else {
                     context.fill(path, with: .color(StudioTheme.keyCap))
-                    context.stroke(path, with: .color(Color.white.opacity(0.085)), lineWidth: 1)
+                    context.stroke(path, with: .color(StudioTheme.stroke), lineWidth: 1)
                 }
 
                 let label = K10Layout.keys[index].label
@@ -319,7 +334,7 @@ struct PerKeyKeyboardView: View {
                     )
             } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(dead ? Color.white.opacity(0.04) : (hovered ? Color(hex: 0x232833) : StudioTheme.keyCap))
+                    .fill(dead ? StudioTheme.keyCapDead : (hovered ? StudioTheme.keyCapHover : StudioTheme.keyCap))
             }
 
             Text(key.label)
@@ -332,10 +347,10 @@ struct PerKeyKeyboardView: View {
         .overlay {
             if dead {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .strokeBorder(StudioTheme.strokeStrong, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(isLit ? Color.white.opacity(0.2) : StudioTheme.stroke, lineWidth: 1)
+                    .strokeBorder(isLit ? StudioTheme.litStroke : StudioTheme.stroke, lineWidth: 1)
             }
         }
         .scaleEffect(hovered ? 1.045 : 1)
@@ -373,11 +388,11 @@ struct MiniThemePreview: View {
                 let isLit = !dead && color != .black && color.luminance > 0.01
                 let fill: Color
                 if dead {
-                    fill = Color.white.opacity(0.1)
+                    fill = StudioTheme.miniUnlitKey
                 } else if isLit {
                     fill = color.swiftUIColor
                 } else {
-                    fill = Color.white.opacity(0.11)
+                    fill = StudioTheme.miniUnlitKey
                 }
                 context.fill(Path(roundedRect: rect, cornerRadius: max(0.5, unit * 0.18)), with: .color(fill))
             }

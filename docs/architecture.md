@@ -169,10 +169,11 @@ Lighting protocol details, effect table, layout quirks and hardware verification
 | `LightingStudioView.swift` | Spotlight Stage shell: theme rail with `MiniThemePreview` cards, editable title + mode tabs, live stage, bottom USB/Apply bar, delete alert. |
 | `LightingKeyboardStage.swift` | Physical keycap `KeyboardCanvas` (`TimelineView` animated for Solid/Effect), interactive `PerKeyKeyboardView` (drag paint, hover, eraser) and `MiniThemePreview`. |
 | `LightingStudioInspector.swift` | Context inspector for Solid / Per-key / Effect controls (colour wells, hex fields, swatches, level-meter sliders, effect list, per-key tools, gradients). |
-| `StudioTheme.swift` | Shared charcoal + spectrum palette, colour bridging, level-meter `StudioSlider`, segmented control, swatch, inspector group and button styles. |
-| `LightingStudioWindowController.swift` | Single dark window "K10 Studio — Lighting Studio" (1280 × 800, min 1140 × 700) hosting the SwiftUI view. |
+| `StudioTheme.swift` | Shared semantic light/dark tokens (dynamic `NSColor` providers), colour bridging, level-meter `StudioSlider`, segmented control, swatch, inspector group, toggle and button styles. |
+| `AppAppearance.swift` | User-selectable appearance (System / Light / Dark, default Dark), UserDefaults key `appearance`, `NSAppearance` mapping. |
+| `LightingStudioWindowController.swift` | Single window "K10 Studio — Lighting Studio" (1280 × 800, min 1140 × 700) hosting the SwiftUI view; follows the app appearance and releases itself on close. |
 | `HFDProbe.swift` | CLI diagnostics (`--hfd-probe`, `--hfd-yellow`, `--hfd-effect`, `--hfd-test-key`), logged to `/tmp/k10-hfd-probe.log`. |
-| `StatusMenuController.swift` / `AppDelegate.swift` | **Lighting Studio…** (⌘L) menu item and window wiring; battery logic unchanged (cable mode shows the Bluetooth reader disconnected, as before). |
+| `StatusMenuController.swift` / `AppDelegate.swift` | **Lighting Studio** (⌘L) menu item and window wiring; battery logic unchanged (cable mode shows the Bluetooth reader disconnected, as before). |
 
 The USB lighting path never touches the Bluetooth keyboard device; writes only occur on
 the USB HFD interface when the user presses Apply. `USBKeyboardMonitor` and
@@ -205,9 +206,10 @@ notifications, `Refresh Now` action, foreground banners, Focus respected via def
 interruption level), `KeepAwakeController` (separate `IOHIDManager`, main-thread
 non-blocking steps: connect → version query → guard reads → planned 1–2 byte EEPROM writes
 → readback → restart → reconnect verification), `SettingsWindowController`/
-`SettingsStore`/`SettingsView` (SwiftUI form), and `StatusMenuController` (display modes
-including hidden/None, sparkline menu item, auto-sleep status line in the top status
-block; the Auto-sleep setting itself lives in Settings…). Reopening the app
+`SettingsStore`/`SettingsView` (Studio-styled settings window: Notifications, Menu Bar,
+Keyboard, Appearance System/Light/Dark) and `AppAppearance`, and `StatusMenuController`
+(display modes including hidden/None, sparkline menu item, auto-sleep status line in the
+top status block; the Auto-sleep setting itself lives in Settings). Reopening the app
 (`applicationShouldHandleReopen`) opens Settings, which is the way back when the menu
 bar item is hidden; Settings has an explicit Done button (Return) that closes the window
 and reopens the main menu (Esc closes it too).

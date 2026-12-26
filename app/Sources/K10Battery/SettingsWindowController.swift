@@ -7,29 +7,34 @@ final class SettingsStore: ObservableObject {
     @Published var disconnectNotificationsEnabled: Bool
     @Published var menuBarDisplayMode: MenuBarDisplayMode
     @Published var autoSleep: AutoSleepViewState
+    @Published var appearance: AppAppearance
 
     var onNotificationsChange: ((Bool) -> Void)?
     var onDisconnectChange: ((Bool) -> Void)?
     var onMenuBarDisplayModeChange: ((MenuBarDisplayMode) -> Void)?
     var onSelectAutoSleep: ((AutoSleepSetting) -> Void)?
+    var onAppearanceChange: ((AppAppearance) -> Void)?
 
     init(
         notificationsEnabled: Bool,
         disconnectNotificationsEnabled: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
-        autoSleep: AutoSleepViewState
+        autoSleep: AutoSleepViewState,
+        appearance: AppAppearance = .dark
     ) {
         self.notificationsEnabled = notificationsEnabled
         self.disconnectNotificationsEnabled = disconnectNotificationsEnabled
         self.menuBarDisplayMode = menuBarDisplayMode
         self.autoSleep = autoSleep
+        self.appearance = appearance
     }
 
     func sync(
         notificationsEnabled: Bool,
         disconnectNotificationsEnabled: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
-        autoSleep: AutoSleepViewState
+        autoSleep: AutoSleepViewState,
+        appearance: AppAppearance = .dark
     ) {
         if self.notificationsEnabled != notificationsEnabled { self.notificationsEnabled = notificationsEnabled }
         if self.disconnectNotificationsEnabled != disconnectNotificationsEnabled {
@@ -37,104 +42,7 @@ final class SettingsStore: ObservableObject {
         }
         if self.menuBarDisplayMode != menuBarDisplayMode { self.menuBarDisplayMode = menuBarDisplayMode }
         if self.autoSleep != autoSleep { self.autoSleep = autoSleep }
-    }
-}
-
-struct SettingsView: View {
-    @ObservedObject var store: SettingsStore
-    var onDone: () -> Void = {}
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("Notifications") {
-                    Toggle("Low battery (20% and 10%)", isOn: Binding(
-                        get: { store.notificationsEnabled },
-                        set: { value in
-                            store.notificationsEnabled = value
-                            store.onNotificationsChange?(value)
-                        }
-                    ))
-                    Toggle("Keyboard disconnected", isOn: Binding(
-                        get: { store.disconnectNotificationsEnabled },
-                        set: { value in
-                            store.disconnectNotificationsEnabled = value
-                            store.onDisconnectChange?(value)
-                        }
-                    ))
-                    footnote("Low battery alerts fire once per discharge; disconnect alerts wait 60 seconds. Focus modes are respected.")
-                }
-
-                Section("Menu Bar") {
-                    Picker("Show", selection: Binding(
-                        get: { store.menuBarDisplayMode },
-                        set: { value in
-                            store.menuBarDisplayMode = value
-                            store.onMenuBarDisplayModeChange?(value)
-                        }
-                    )) {
-                        ForEach(MenuBarDisplayMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    if store.menuBarDisplayMode == .none {
-                        footnote("Menu bar item hidden. Reopen K10 Studio from Applications or Spotlight to get back to Settings. The Batteries widget stays updated.")
-                    }
-                }
-
-                Section("Keyboard") {
-                    Picker("Auto-sleep", selection: Binding(
-                        get: { store.autoSleep.setting ?? .tenMinutes },
-                        set: { value in store.onSelectAutoSleep?(value) }
-                    )) {
-                        ForEach(AutoSleepSetting.allCases, id: \.self) { setting in
-                            Text(setting.title).tag(setting)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(!store.autoSleep.canChange || store.autoSleep.isBusy)
-
-                    // Only show a status row while it adds information (updating,
-                    // waiting for verification, or not read yet); once the setting is
-                    // known the picker above already shows it.
-                    if store.autoSleep.isBusy || store.autoSleep.pendingVerification || store.autoSleep.setting == nil {
-                        HStack(spacing: 6) {
-                            if store.autoSleep.isBusy {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: store.autoSleep.statusSymbol)
-                                    .foregroundStyle(store.autoSleep.isKeepAwake ? Color.orange : Color.secondary)
-                            }
-                            Text(store.autoSleep.statusLine)
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(.callout)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .fixedSize(horizontal: false, vertical: true)
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button("Done") { onDone() }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-        }
-        .frame(width: 440)
-        .onExitCommand { onDone() }
-    }
-
-    private func footnote(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        if self.appearance != appearance { self.appearance = appearance }
     }
 }
 
@@ -148,6 +56,8 @@ final class SettingsWindowController: NSWindowController {
         window.title = "K10 Studio Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
+        window.backgroundColor = StudioTheme.windowNSColor
+        window.titlebarAppearsTransparent = true
         window.center()
         super.init(window: window)
     }

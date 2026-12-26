@@ -66,30 +66,90 @@ extension LightingColor {
 
 // MARK: - Studio theme
 
+extension NSColor {
+    fileprivate convenience init(studioHex hex: UInt32, alpha: CGFloat = 1) {
+        self.init(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255.0,
+            green: CGFloat((hex >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(hex & 0xFF) / 255.0,
+            alpha: alpha
+        )
+    }
+}
+
+/// Shared design tokens for Lighting Studio and Settings. Colours resolve dynamically
+/// against the effective appearance, so one token covers both Light and Dark themes.
 enum StudioTheme {
-    static let windowBackground = Color(hex: 0x0C0D11)
-    static let headerBackground = Color(hex: 0x14161C)
-    static let sidebar = Color(hex: 0x101217)
-    static let stage = Color(hex: 0x111319)
-    static let inspector = Color(hex: 0x13151B)
-    static let bottomBar = Color(hex: 0x0D0F13)
-    static let keyboardShell = Color(hex: 0x0C0D11)
-    static let keyCap = Color(hex: 0x1A1D24)
+    private static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
 
-    static let surface = Color.white.opacity(0.045)
-    static let surfaceStrong = Color.white.opacity(0.075)
-    static let selectedSurface = Color.white.opacity(0.075)
-    static let stroke = Color.white.opacity(0.08)
-    static let strokeStrong = Color.white.opacity(0.16)
-    static let activeStroke = Color.white.opacity(0.26)
+    private static func hex(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            NSColor(studioHex: isDark(appearance) ? dark : light)
+        })
+    }
 
-    static let text = Color(hex: 0xF2F3F5)
-    static let secondary = Color(hex: 0x9AA1AD)
-    static let muted = Color(hex: 0x6C7280)
-    static let badgeText = Color(hex: 0x111318)
-    static let selectedFill = Color(hex: 0xEEF0F3)
-    static let green = Color(hex: 0x30D158)
-    static let red = Color(hex: 0xFF5C5C)
+    private static func veil(light: Double, dark: Double) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            isDark(appearance)
+                ? NSColor.white.withAlphaComponent(dark)
+                : NSColor.black.withAlphaComponent(light)
+        })
+    }
+
+    private static func shadow(light: Double, dark: Double) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            NSColor.black.withAlphaComponent(isDark(appearance) ? dark : light)
+        })
+    }
+
+    // MARK: Surfaces
+
+    static let windowBackground = hex(light: 0xF4F5F8, dark: 0x0C0D11)
+    static let sidebar = hex(light: 0xECEEF2, dark: 0x101217)
+    static let stage = hex(light: 0xF6F7FA, dark: 0x111319)
+    static let stageTop = hex(light: 0xF8F9FB, dark: 0x111319)
+    static let stageBottom = hex(light: 0xEFF1F5, dark: 0x0E1014)
+    static let inspector = hex(light: 0xF1F3F6, dark: 0x13151B)
+    static let bottomBar = hex(light: 0xECEEF2, dark: 0x0D0F13)
+    static let keyboardShell = hex(light: 0xE6E9EF, dark: 0x0C0D11)
+    static let keyCap = hex(light: 0xFFFFFF, dark: 0x1A1D24)
+    static let keyCapHover = hex(light: 0xF1F3F7, dark: 0x232833)
+
+    static let windowNSColor: NSColor = NSColor(name: nil) { appearance in
+        isDark(appearance) ? NSColor(studioHex: 0x0C0D11) : NSColor(studioHex: 0xF4F5F8)
+    }
+
+    static let surface = veil(light: 0.04, dark: 0.045)
+    static let surfaceStrong = veil(light: 0.07, dark: 0.075)
+    static let selectedSurface = veil(light: 0.07, dark: 0.075)
+    static let insetSurface = veil(light: 0.024, dark: 0.022)
+    static let stroke = veil(light: 0.085, dark: 0.08)
+    static let strokeStrong = veil(light: 0.16, dark: 0.16)
+    static let activeStroke = veil(light: 0.25, dark: 0.26)
+
+    // MARK: Text & accents
+
+    static let text = hex(light: 0x16181D, dark: 0xF2F3F5)
+    static let secondary = hex(light: 0x5D6573, dark: 0x9AA1AD)
+    static let muted = hex(light: 0x868D9B, dark: 0x6C7280)
+    static let badgeText = hex(light: 0xFFFFFF, dark: 0x111318)
+    static let selectedFill = hex(light: 0x1B1E25, dark: 0xEEF0F3)
+    static let green = hex(light: 0x1E9E47, dark: 0x30D158)
+    static let red = hex(light: 0xD93B3B, dark: 0xFF5C5C)
+    static let successText = hex(light: 0x1B7F3B, dark: 0x6EDB8B)
+    static let dangerText = hex(light: 0xB83232, dark: 0xFF8C8C)
+    static let destructiveText = hex(light: 0xC42F2F, dark: 0xFF8B8B)
+    static let defaultAccent = hex(light: 0x5B58D6, dark: 0x5856D6)
+
+    // MARK: Keyboard & controls
+
+    static let keyCapDead = veil(light: 0.03, dark: 0.04)
+    static let miniUnlitKey = veil(light: 0.16, dark: 0.11)
+    static let litStroke = Color.white.opacity(0.2)
+    static let sliderTrack = veil(light: 0.14, dark: 0.11)
+    static let keyboardShadow = shadow(light: 0.14, dark: 0.32)
 
     static let cornerRadius: CGFloat = 8
     static let inspectorWidth: CGFloat = 300
@@ -100,7 +160,6 @@ enum StudioTheme {
 
 struct StudioColorWell: NSViewRepresentable {
     let color: LightingColor
-    var size: CGFloat = 38
     let onChange: (LightingColor) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -154,16 +213,20 @@ struct StudioHexField: View {
             .frame(height: 34)
             .background(
                 RoundedRectangle(cornerRadius: StudioTheme.cornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(focused ? 0.065 : 0.035))
+                    .fill(focused ? StudioTheme.surfaceStrong : StudioTheme.surface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: StudioTheme.cornerRadius, style: .continuous)
-                    .strokeBorder(focused ? Color.white.opacity(0.28) : StudioTheme.stroke, lineWidth: 1)
+                    .strokeBorder(focused ? StudioTheme.activeStroke : StudioTheme.stroke, lineWidth: 1)
             )
             .focused($focused)
             .onAppear { text = color.hex }
             .onChange(of: color) { _, newValue in
-                if !focused { text = newValue.hex }
+                // An external change (swatch, colour well, theme switch) always wins, even
+                // while the field has focus, so blurring cannot restore stale text.
+                if LightingColor(hex: text) != newValue {
+                    text = newValue.hex
+                }
             }
             .onChange(of: focused) { _, isFocused in
                 if !isFocused { commit() }
@@ -174,7 +237,9 @@ struct StudioHexField: View {
     private func commit() {
         if let parsed = LightingColor(hex: text) {
             text = parsed.hex
-            onCommit(parsed)
+            if parsed != color {
+                onCommit(parsed)
+            }
         } else {
             text = color.hex
         }
@@ -214,7 +279,7 @@ private struct PaletteSwatch: View {
                 .frame(width: 24, height: 24)
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
+                        .strokeBorder(StudioTheme.litStroke, lineWidth: 1)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -227,6 +292,8 @@ private struct PaletteSwatch: View {
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.14), value: hovering)
         .help(color.hex)
+        .accessibilityLabel("Colour \(color.hex)")
+        .accessibilityValue(isSelected ? "Selected" : "")
     }
 }
 
@@ -235,10 +302,19 @@ private struct PaletteSwatch: View {
 struct StudioSlider: View {
     let value: Int
     let range: ClosedRange<Int>
+    var label: String = "Value"
     let onChange: (Int) -> Void
+    @FocusState private var focused: Bool
 
     private var stepCount: Int {
         max(1, range.upperBound - range.lowerBound + 1)
+    }
+
+    private func adjust(by delta: Int) {
+        let newValue = min(max(range.lowerBound, value + delta), range.upperBound)
+        if newValue != value {
+            onChange(newValue)
+        }
     }
 
     var body: some View {
@@ -253,7 +329,7 @@ struct StudioSlider: View {
                 HStack(spacing: gap) {
                     ForEach(0..<steps, id: \.self) { index in
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(index <= activeIndex ? Color.white.opacity(0.9) : Color.white.opacity(0.11))
+                            .fill(index <= activeIndex ? StudioTheme.text.opacity(0.9) : StudioTheme.sliderTrack)
                             .frame(width: barWidth, height: 13)
                     }
                 }
@@ -273,9 +349,31 @@ struct StudioSlider: View {
             )
         }
         .frame(height: 24)
+        .focusable()
+        .focused($focused)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(focused ? StudioTheme.activeStroke : Color.clear, lineWidth: 1)
+                .padding(-3)
+        )
+        .onKeyPress(.leftArrow) {
+            adjust(by: -1)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            adjust(by: 1)
+            return .handled
+        }
         .accessibilityElement()
-        .accessibilityLabel("Value")
+        .accessibilityLabel(label)
         .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: adjust(by: 1)
+            case .decrement: adjust(by: -1)
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -298,7 +396,7 @@ struct StudioSegmented<Value: Hashable>: View {
                         .frame(maxWidth: .infinity, minHeight: 26)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.white.opacity(value == option.value ? 0.11 : 0))
+                                .fill(value == option.value ? StudioTheme.selectedSurface : Color.clear)
                         )
                         .contentShape(Rectangle())
                 }
@@ -308,11 +406,11 @@ struct StudioSegmented<Value: Hashable>: View {
         .padding(2)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.04))
+                .fill(StudioTheme.surface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.055), lineWidth: 1)
+                .strokeBorder(StudioTheme.stroke, lineWidth: 1)
         )
     }
 }
@@ -366,12 +464,12 @@ struct StudioToolButton: View {
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: StudioTheme.cornerRadius, style: .continuous)
-                    .fill(Color.white.opacity(isActive ? 0.11 : hovering ? 0.07 : 0.035))
+                    .fill(isActive ? StudioTheme.selectedSurface : (hovering ? StudioTheme.surface : StudioTheme.insetSurface))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: StudioTheme.cornerRadius, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(isActive ? 0.2 : hovering ? 0.13 : 0.065),
+                        isActive ? StudioTheme.activeStroke : (hovering ? StudioTheme.strokeStrong : StudioTheme.stroke),
                         lineWidth: 1
                     )
             )
@@ -388,5 +486,45 @@ struct StudioPressableButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.975 : 1)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+/// Studio-styled switch used in Settings (green when on, quiet track when off).
+struct StudioToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.16)) {
+                configuration.isOn.toggle()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                configuration.label
+                    .font(.system(size: 13))
+                    .foregroundStyle(StudioTheme.text)
+                Spacer(minLength: 0)
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? StudioTheme.green : StudioTheme.sliderTrack)
+                        .frame(width: 38, height: 22)
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 18, height: 18)
+                        .padding(2)
+                        .shadow(color: .black.opacity(0.22), radius: 1.5, x: 0, y: 1)
+                }
+                .overlay(
+                    Capsule()
+                        .strokeBorder(StudioTheme.stroke, lineWidth: configuration.isOn ? 0 : 1)
+                )
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) {
+                configuration.label
+            }
+        }
     }
 }

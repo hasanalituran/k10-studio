@@ -141,4 +141,28 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertEqual(p.statusLine, "Keychron K10 — not connected")
         XCTAssertEqual(p.detailLine, "Last seen: 100%, 15 min ago")
     }
+
+    func testDisconnectedShowsLastSeenTimeEvenWithoutKnownPercent() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: nil,
+                updatedAt: nil,
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-900)
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.title, "—")
+        XCTAssertEqual(p.statusLine, "Keychron K10 — not connected")
+        XCTAssertEqual(p.detailLine, "Last seen: 15 min ago")
+    }
+
+    func testDisconnectedWithNoLastSeenHasNoDetail() {
+        let p = BatteryPresentation.menu(
+            snapshot(connected: false, percent: nil, updatedAt: nil, verified: false),
+            now: now
+        )
+        XCTAssertNil(p.detailLine)
+    }
 }

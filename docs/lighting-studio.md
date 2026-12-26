@@ -45,6 +45,9 @@ dark three-pane workspace:
   Keyboard** (disabled unless the USB HFD interface is present and no write is running;
   one write at a time) and the last result ("Applied ✓" fades out after 2.5 s, errors
   after 5 s, and either clears immediately on edit, theme selection or a new apply).
+- **Appearance:** Settings → Appearance offers **System / Light / Dark** (default Dark),
+  applied app-wide. The Studio has a full light palette as well as the default dark one;
+  lighting previews, keycaps and the stage adapt together.
 
 Every edit auto-saves the library to
 `~/Library/Application Support/K10Battery/themes.json` (atomic write; missing or corrupt
