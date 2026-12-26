@@ -150,7 +150,7 @@ enum StudioTheme {
     static let miniUnlitKey = veil(light: 0.16, dark: 0.11)
     static let litStroke = Color.white.opacity(0.2)
     static let sliderTrack = veil(light: 0.14, dark: 0.11)
-    static let switchOff = veil(light: 0.24, dark: 0.16)
+    static let switchOff = hex(light: 0x7A8290, dark: 0x666E7C)
     static let iconShadow = shadow(light: 0.16, dark: 0.45)
     static let keyboardShadow = shadow(light: 0.14, dark: 0.32)
 
