@@ -2,32 +2,23 @@ import AppKit
 import K10BatteryCore
 import SwiftUI
 
-// MARK: - Colour bridging
-
-extension LightingColor {
-    var swiftUIColor: Color {
-        Color(red: Double(r) / 255.0, green: Double(g) / 255.0, blue: Double(b) / 255.0)
+extension ThemeModeKind {
+    var iconName: String {
+        switch self {
+        case .solid: return "circle.fill"
+        case .perKey: return "keyboard"
+        case .effect: return "sparkles"
+        }
     }
 
-    init(_ color: Color) {
-        let nsColor = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.black
-        // Clamp before converting to UInt8: extended-sRGB picker values can leave 0…1,
-        // and non-finite components would trap in Int conversion.
-        func channel(_ value: CGFloat) -> UInt8 {
-            guard value.isFinite else { return 0 }
-            let scaled = (Double(value) * 255).rounded()
-            guard scaled.isFinite else { return 0 }
-            return UInt8(min(255, max(0, scaled)))
+    var subtitle: String {
+        switch self {
+        case .solid: return "Solid colour theme"
+        case .perKey: return "Per-key custom theme"
+        case .effect: return "Built-in effect theme"
         }
-        self.init(
-            r: channel(nsColor.redComponent),
-            g: channel(nsColor.greenComponent),
-            b: channel(nsColor.blueComponent)
-        )
     }
 }
-
-// MARK: - Studio view
 
 struct LightingStudioView: View {
     @ObservedObject var model: LightingStudioModel
@@ -37,13 +28,19 @@ struct LightingStudioView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 sidebar
-                Divider()
-                detail
+                Rectangle()
+                    .fill(StudioTheme.stroke)
+                    .frame(width: 1)
+                mainPane
+                Rectangle()
+                    .fill(StudioTheme.stroke)
+                    .frame(width: 1)
+                LightingStudioInspector(model: model)
             }
-            Divider()
-            bottomBar
         }
-        .frame(minWidth: 900, minHeight: 600)
+        .background(StudioTheme.windowBackground)
+        .frame(minWidth: 1140, minHeight: 700)
+        .preferredColorScheme(.dark)
         .alert("Delete “\(model.selectedTheme?.name ?? "theme")”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { model.deleteSelected() }
             Button("Cancel", role: .cancel) {}
@@ -52,440 +49,343 @@ struct LightingStudioView: View {
         }
     }
 
-    // MARK: Sidebar
+    // MARK: - Sidebar
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Themes")
-                .font(.headline)
-                .padding(.horizontal, 12)
-                .padding(.top, 12)
+        VStack(alignment: .leading, spacing: 0) {
+            brandHeader
+            HStack(spacing: 8) {
+                Text("Themes")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(StudioTheme.secondary)
+                Spacer(minLength: 0)
+                Text("\(model.library.themes.count) / \(ThemeLibrary.maxThemes)")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(StudioTheme.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+
             ScrollView {
-                VStack(spacing: 4) {
+                LazyVStack(spacing: 4) {
                     ForEach(model.library.themes) { theme in
-                        Button {
+                        SidebarThemeCard(theme: theme, isSelected: theme.id == model.library.selectedID) {
                             model.selectTheme(theme.id)
-                        } label: {
-                            HStack(spacing: 8) {
-                                ThemeSwatch(theme: theme)
-                                Text(theme.name.isEmpty ? "Untitled" : theme.name)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(theme.id == model.library.selectedID ? Color.accentColor.opacity(0.25) : Color.clear)
-                            )
-                            .contentShape(Rectangle())
+                            model.erasing = false
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 8)
-                .padding(.bottom, 6)
+                .padding(.bottom, 8)
             }
-            Divider()
-            HStack(spacing: 6) {
-                Button("New") { model.addTheme() }
-                    .disabled(model.library.themes.count >= ThemeLibrary.maxThemes)
-                Button("Duplicate") { model.duplicateSelected() }
-                    .disabled(model.library.themes.count >= ThemeLibrary.maxThemes)
-                Button("Delete") { confirmDelete = true }
-                    .disabled(model.library.themes.count <= 1)
-            }
-            .padding(8)
+
+            sidebarFooter
         }
-        .frame(width: 220)
+        .frame(width: StudioTheme.sidebarWidth)
+        .background(StudioTheme.sidebar)
     }
 
-    // MARK: Detail
+    private var brandHeader: some View {
+        HStack(spacing: 11) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .shadow(color: .black.opacity(0.45), radius: 8, x: 0, y: 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("K10 Studio")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(StudioTheme.text)
+                Text("Lighting Studio")
+                    .font(.system(size: 11))
+                    .foregroundStyle(StudioTheme.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 12)
+    }
 
-    private var detail: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private var sidebarFooter: some View {
+        HStack(spacing: 6) {
+            SidebarActionButton(title: "New", systemImage: "plus") {
+                model.addTheme()
+            }
+            .disabled(model.library.themes.count >= ThemeLibrary.maxThemes)
+            SidebarActionButton(title: "Duplicate", systemImage: "plus.square.on.square") {
+                model.duplicateSelected()
+            }
+            .disabled(model.library.themes.count >= ThemeLibrary.maxThemes)
+            SidebarActionButton(title: "Delete", systemImage: "trash", isDestructive: true) {
+                confirmDelete = true
+            }
+            .disabled(model.library.themes.count <= 1)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 58)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            Rectangle().fill(StudioTheme.stroke).frame(height: 1)
+        }
+    }
+
+    // MARK: - Main pane
+
+    private var mainPane: some View {
+        VStack(spacing: 0) {
+            header
+            stageArea
+            bottomBar
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(StudioTheme.stage)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 16) {
             if let theme = model.selectedTheme {
-                HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
                     TextField("Theme name", text: Binding(
                         get: { theme.name },
                         set: { newValue in model.updateSelected { $0.name = newValue } }
                     ))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
-
-                    Picker("Mode", selection: Binding(
-                        get: { theme.activeMode },
-                        set: { newValue in model.updateSelected { $0.activeMode = newValue } }
-                    )) {
-                        ForEach(ThemeModeKind.allCases, id: \.self) { kind in
-                            Text(kind.title).tag(kind)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 260)
-
-                    Spacer()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(StudioTheme.text)
+                    .frame(maxWidth: 420)
+                    Text(theme.activeMode.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(StudioTheme.secondary)
                 }
+            }
+            Spacer(minLength: 0)
+            modeTabs
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+    }
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        switch theme.activeMode {
-                        case .solid: solidEditor(theme)
-                        case .perKey: perKeyEditor(theme)
-                        case .effect: effectEditor(theme)
-                        }
+    private var modeTabs: some View {
+        HStack(spacing: 2) {
+            ForEach(ThemeModeKind.allCases, id: \.self) { kind in
+                let selected = model.selectedTheme?.activeMode == kind
+                Button {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        model.updateSelected { $0.activeMode = kind }
                     }
-                    .padding(.bottom, 8)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: kind.iconName)
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(kind.title)
+                            .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    }
+                    .foregroundStyle(selected ? StudioTheme.text : StudioTheme.secondary)
+                    .padding(.horizontal, 11)
+                    .frame(height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.white.opacity(selected ? 0.11 : 0))
+                    )
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.white.opacity(0.04))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.055), lineWidth: 1)
+        )
+    }
+
+    private var stageArea: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(hex: 0x111319), Color(hex: 0x0E1014)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            if let theme = model.selectedTheme {
+                KeyboardStageContent(model: model, theme: theme)
             } else {
-                Spacer()
+                Text("No theme selected")
+                    .font(.system(size: 13))
+                    .foregroundStyle(StudioTheme.secondary)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
     }
 
-    private func solidEditor(_ theme: LightingTheme) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ColorPicker("Colour", selection: Binding(
-                    get: { theme.solid.color.swiftUIColor },
-                    set: { newValue in model.updateSelected { $0.solid.color = LightingColor(newValue) } }
-                ))
-                .frame(width: 160)
-                HexColorField(color: Binding(
-                    get: { theme.solid.color },
-                    set: { newValue in model.updateSelected { $0.solid.color = newValue } }
-                ))
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(theme.solid.color.swiftUIColor)
-                    .frame(width: 44, height: 24)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
-            }
-            sliderRow("Brightness", value: Int(theme.solid.brightness), range: 0...15) { value in
-                model.updateSelected { $0.solid.brightness = ThemeGenerators.clampedBrightness(value) }
-            }
-        }
-    }
-
-    private func perKeyEditor(_ theme: LightingTheme) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                ColorPicker("Brush", selection: Binding(
-                    get: { model.brushColor.swiftUIColor },
-                    set: { newValue in
-                        model.brushColor = LightingColor(newValue)
-                        model.erasing = false
-                    }
-                ))
-                .frame(width: 130)
-                HexColorField(color: Binding(
-                    get: { model.brushColor },
-                    set: { newValue in
-                        model.brushColor = newValue
-                        model.erasing = false
-                    }
-                ))
-                ForEach(Array(model.palette.enumerated()), id: \.offset) { _, swatch in
-                    Button {
-                        model.brushColor = swatch
-                        model.erasing = false
-                    } label: {
-                        RoundedRectangle(cornerRadius: 4)
-                            .fill(swatch.swiftUIColor)
-                            .frame(width: 22, height: 22)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .stroke(
-                                        model.brushColor == swatch && !model.erasing ? Color.accentColor : Color.secondary.opacity(0.4),
-                                        lineWidth: model.brushColor == swatch && !model.erasing ? 2 : 0.5
-                                    )
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-                Toggle("Erase", isOn: $model.erasing)
-            }
-            KeyboardMapView(model: model)
-                .frame(height: 250)
-            HStack(spacing: 8) {
-                Button("Fill") { model.fillAll() }
-                HStack(spacing: 6) {
-                    ColorPicker("", selection: Binding(
-                        get: { model.gradientStart.swiftUIColor },
-                        set: { model.gradientStart = LightingColor($0) }
-                    ))
-                    .labelsHidden()
-                    Text("→")
-                    ColorPicker("", selection: Binding(
-                        get: { model.gradientEnd.swiftUIColor },
-                        set: { model.gradientEnd = LightingColor($0) }
-                    ))
-                    .labelsHidden()
-                    Button("Gradient") { model.applyGradient() }
-                    Toggle("Horizontal", isOn: $model.horizontalGradient)
-                        .toggleStyle(.checkbox)
-                }
-                Button("Randomise") { model.randomise() }
-                Button("Reset") { model.resetPerKey() }
-                Spacer()
-            }
-            sliderRow("Brightness", value: Int(theme.perKey.brightness), range: 0...15) { value in
-                model.updateSelected { $0.perKey.brightness = ThemeGenerators.clampedBrightness(value) }
-            }
-        }
-    }
-
-    private func effectEditor(_ theme: LightingTheme) -> some View {
-        let definition = EffectCatalog.definition(for: theme.effect.value)
-        return VStack(alignment: .leading, spacing: 12) {
-            Picker("Effect", selection: Binding(
-                get: { theme.effect.value },
-                set: { newValue in
-                    model.updateSelected { current in
-                        current.effect.value = newValue
-                        if EffectCatalog.definition(for: newValue)?.hasColor == true, current.effect.color == nil {
-                            current.effect.color = .white
-                        }
-                    }
-                }
-            )) {
-                ForEach(EffectCatalog.all, id: \.value) { effect in
-                    Text(effect.title).tag(effect.value)
-                }
-            }
-            .frame(width: 300)
-
-            if let definition {
-                if definition.hasColor {
-                    HStack(spacing: 10) {
-                        ColorPicker("Colour", selection: Binding(
-                            get: { theme.effect.resolvedColor.swiftUIColor },
-                            set: { newValue in model.updateSelected { $0.effect.color = LightingColor(newValue) } }
-                        ))
-                        .frame(width: 140)
-                        HexColorField(color: Binding(
-                            get: { theme.effect.resolvedColor },
-                            set: { newValue in model.updateSelected { $0.effect.color = newValue } }
-                        ))
-                    }
-                }
-                if definition.hasBrightness {
-                    sliderRow("Brightness", value: Int(theme.effect.brightness), range: 0...15) { value in
-                        model.updateSelected { $0.effect.brightness = ThemeGenerators.clampedBrightness(value) }
-                    }
-                }
-                if definition.hasSpeed {
-                    sliderRow("Speed", value: Int(theme.effect.speed), range: 0...15) { value in
-                        model.updateSelected { $0.effect.speed = ThemeGenerators.clampedSpeed(value) }
-                    }
-                }
-                if definition.hasDirection {
-                    Picker("Direction", selection: Binding(
-                        get: { theme.effect.direction },
-                        set: { newValue in model.updateSelected { $0.effect.direction = ThemeGenerators.clampedDirection(Int(newValue)) } }
-                    )) {
-                        Text("Left → Right").tag(UInt8(0))
-                        Text("Right → Left").tag(UInt8(1))
-                        Text("Down → Up").tag(UInt8(2))
-                        Text("Up → Down").tag(UInt8(3))
-                    }
-                    .frame(width: 240)
-                }
-                if !definition.hasColor && !definition.hasBrightness && !definition.hasSpeed && !definition.hasDirection {
-                    Text("This mode has no options.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    // MARK: Bottom bar
+    // MARK: - Bottom bar
 
     private var bottomBar: some View {
         HStack(spacing: 12) {
-            Circle()
-                .fill(model.usbReady ? Color.green : Color.secondary.opacity(0.5))
-                .frame(width: 8, height: 8)
-            Text(model.usbReady ? "USB cable ready" : "Bluetooth — plug in USB-C in Cable mode to apply")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            Spacer()
-            if let result = model.lastResult {
-                switch result {
-                case .applied:
-                    Text("Applied ✓")
-                        .foregroundStyle(.green)
-                        .font(.callout)
-                case .failed(let message):
-                    Text(message)
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                        .lineLimit(1)
-                }
-            }
-            if model.isApplying {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Button {
-                model.applySelected()
-            } label: {
-                Text("Apply to Keyboard")
-                    .frame(width: 140)
-            }
-            .keyboardShortcut(.return, modifiers: [.command])
-            .disabled(!model.usbReady || model.isApplying)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-
-    private func sliderRow(_ title: String, value: Int, range: ClosedRange<Int>, onChange: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .frame(width: 80, alignment: .leading)
-            Slider(
-                value: Binding(
-                    get: { Double(value) },
-                    set: { onChange(Int($0.rounded())) }
-                ),
-                in: Double(range.lowerBound)...Double(range.upperBound),
-                step: 1
-            )
-            .frame(width: 220)
-            Text("\(value)")
-                .font(.system(.body, design: .monospaced))
-                .frame(width: 26, alignment: .trailing)
-        }
-    }
-}
-
-// MARK: - Swatch
-
-private struct ThemeSwatch: View {
-    let theme: LightingTheme
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 4)
-            .fill(LinearGradient(colors: swatchColors, startPoint: .leading, endPoint: .trailing))
-            .frame(width: 28, height: 16)
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.4), lineWidth: 0.5))
-    }
-
-    private var swatchColors: [Color] {
-        switch theme.activeMode {
-        case .solid:
-            return [theme.solid.color.swiftUIColor, theme.solid.color.swiftUIColor]
-        case .perKey:
-            let picks = [0, 35, 101].map { keyIndex -> LightingColor in
-                guard let slot = K10Layout.ledSlot(forKey: keyIndex), slot < theme.perKey.colors.count else { return .black }
-                return theme.perKey.colors[slot]
-            }
-            return picks.map { $0.swiftUIColor }
-        case .effect:
-            let definition = EffectCatalog.definition(for: theme.effect.value)
-            let base: LightingColor = definition?.hasColor == true ? theme.effect.resolvedColor : .black
-            return [base.swiftUIColor, base.swiftUIColor]
-        }
-    }
-}
-
-// MARK: - Hex field
-
-private struct HexColorField: View {
-    @Binding var color: LightingColor
-    @State private var text = ""
-
-    var body: some View {
-        TextField("Hex", text: $text)
-            .textFieldStyle(.roundedBorder)
-            .font(.system(.body, design: .monospaced))
-            .frame(width: 84)
-            .onAppear { text = color.hex }
-            .onChange(of: color) { _, newValue in text = newValue.hex }
-            .onSubmit {
-                if let parsed = LightingColor(hex: text) {
-                    color = parsed
-                } else {
-                    text = color.hex
-                }
-            }
-    }
-}
-
-// MARK: - Keyboard map
-
-private struct KeyboardMapView: View {
-    @ObservedObject var model: LightingStudioModel
-
-    var body: some View {
-        GeometryReader { geometry in
-            let columns = K10Layout.columns
-            let rows = K10Layout.rows
-            let spacing: CGFloat = 3
-            let cellWidth = max(4, (geometry.size.width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
-            let cellHeight = max(4, (geometry.size.height - spacing * CGFloat(rows - 1)) / CGFloat(rows))
-
-            ZStack(alignment: .topLeading) {
-                ForEach(0..<rows, id: \.self) { row in
-                    ForEach(0..<columns, id: \.self) { column in
-                        if let keyIndex = K10Layout.grid[row][column] {
-                            keyView(keyIndex: keyIndex, width: cellWidth, height: cellHeight)
-                                .offset(
-                                    x: CGFloat(column) * (cellWidth + spacing),
-                                    y: CGFloat(row) * (cellHeight + spacing)
-                                )
-                        }
-                    }
-                }
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let x = value.location.x
-                        let y = value.location.y
-                        let stepX = cellWidth + spacing
-                        let stepY = cellHeight + spacing
-                        guard stepX.isFinite, stepY.isFinite, stepX > 0, stepY > 0,
-                              x.isFinite, y.isFinite, x >= 0, y >= 0,
-                              x < CGFloat(columns) * stepX, y < CGFloat(rows) * stepY else { return }
-                        let column = Int(x / stepX)
-                        let row = Int(y / stepY)
-                        guard column < columns, row < rows,
-                              let keyIndex = K10Layout.grid[row][column] else { return }
-                        model.paint(keyIndex: keyIndex)
-                    }
-            )
-        }
-    }
-
-    private func keyView(keyIndex: Int, width: CGFloat, height: CGFloat) -> some View {
-        let key = K10Layout.keys[keyIndex]
-        let controllable = key.ledSlot != nil
-        let color: LightingColor = {
-            if let slot = key.ledSlot, let theme = model.selectedTheme, slot < theme.perKey.colors.count {
-                return theme.perKey.colors[slot]
-            }
-            return .black
-        }()
-        let luminance = Double(color.r) * 0.299 + Double(color.g) * 0.587 + Double(color.b) * 0.114
-        let foreground: Color = luminance > 140 ? .black : .white
-
-        return RoundedRectangle(cornerRadius: 4)
-            .fill(controllable ? color.swiftUIColor : Color.secondary.opacity(0.25))
-            .frame(width: width, height: height)
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.primary.opacity(0.18), lineWidth: 0.5))
-            .overlay(
-                Text(key.label)
-                    .font(.system(size: max(7, min(10, height * 0.36)), weight: .medium))
-                    .foregroundStyle(controllable ? foreground : Color.secondary)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(model.usbReady ? StudioTheme.green : StudioTheme.muted)
+                    .frame(width: 7, height: 7)
+                Text(model.usbReady ? "USB cable ready" : "USB-C cable required")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(model.usbReady ? StudioTheme.text : StudioTheme.secondary)
+                Text("·")
+                    .foregroundStyle(StudioTheme.muted)
+                Text(model.usbReady ? "Keychron K10 connected in Cable mode" : "Plug in USB-C in Cable mode to apply")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(StudioTheme.muted)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .padding(.horizontal, 1)
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 10) {
+                if let result = model.lastResult {
+                    switch result {
+                    case .applied:
+                        Text("Applied ✓")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color(hex: 0x6EDB8B))
+                            .transition(.opacity)
+                    case .failed(let message):
+                        Text(message)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color(hex: 0xFF8C8C))
+                            .lineLimit(1)
+                            .transition(.opacity)
+                    }
+                }
+                if model.isApplying {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text("⌘↩")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(StudioTheme.muted)
+                Button {
+                    model.applySelected()
+                } label: {
+                    Text(model.isApplying ? "Applying…" : "Apply to Keyboard")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(StudioTheme.badgeText)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(StudioTheme.selectedFill.opacity(0.95))
+                        )
+                }
+                .buttonStyle(StudioPressableButtonStyle())
+                .keyboardShortcut(.return, modifiers: [.command])
+                .disabled(!model.usbReady || model.isApplying)
+                .opacity(model.usbReady && !model.isApplying ? 1 : 0.45)
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 58)
+        .background(StudioTheme.bottomBar)
+        .overlay(alignment: .top) {
+            Rectangle().fill(StudioTheme.stroke).frame(height: 1)
+        }
+        .animation(.easeOut(duration: 0.2), value: model.lastResult)
+    }
+}
+
+// MARK: - Sidebar pieces
+
+private struct SidebarThemeCard: View {
+    let theme: LightingTheme
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                MiniThemePreview(theme: theme)
+                    .frame(width: 54, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Color.white.opacity(isSelected ? 0.22 : 0.09), lineWidth: 1)
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(theme.name.isEmpty ? "Untitled" : theme.name)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? StudioTheme.text : StudioTheme.text.opacity(0.86))
+                        .lineLimit(1)
+                    Text(theme.activeMode.title)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(StudioTheme.muted)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isSelected ? Color.white.opacity(0.065) : (hovering ? Color.white.opacity(0.035) : Color.clear))
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(isSelected ? Color.white.opacity(0.1) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.16), value: hovering)
+        .animation(.easeOut(duration: 0.16), value: isSelected)
+    }
+}
+
+private struct SidebarActionButton: View {
+    let title: String
+    let systemImage: String
+    var isDestructive: Bool = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .opacity(0.85)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isDestructive && hovering && isEnabled ? Color(hex: 0xFF8B8B) : StudioTheme.text)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(hovering && isEnabled ? 0.075 : 0.035))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(
+                        isDestructive && hovering && isEnabled
+                            ? StudioTheme.red.opacity(0.3)
+                            : (hovering && isEnabled ? Color.white.opacity(0.14) : Color.white.opacity(0.065)),
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.16), value: hovering)
     }
 }

@@ -136,7 +136,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         let lightingStudio = NSMenuItem(
-            title: "Lighting Studio…",
+            title: "Lighting Studio",
             action: #selector(openLightingStudio),
             keyEquivalent: "l"
         )
@@ -144,7 +144,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(lightingStudio)
 
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Settings", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
 
