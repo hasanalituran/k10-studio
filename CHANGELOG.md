@@ -132,8 +132,9 @@ All notable changes to this project are documented here. The format follows
   `dischargeSamples`, adaptive `RefreshConfig.liveRefreshInterval(for:)`, plus cable-mode
   and auto-sleep capability view states with app wiring (`USBKeyboardMonitor` at app level,
   `AppDelegate.liveFailureClassification` / `autoSleepFailureStatus`).
-- Open-source release assets: `docs/images/menu.png`, `docs/images/settings.png`,
-  `docs/images/lighting-studio.png`, `SECURITY.md`, and `.github/workflows/release.yml`
+- Source-available release assets: `docs/images/menu.png`, `docs/images/settings.png`,
+  `docs/images/battery-widget.png`, `docs/images/notification.png`,
+  `docs/images/lighting-studio.jpg`, `SECURITY.md`, and `.github/workflows/release.yml`
   (tag-driven publish with all-or-nothing developer signing secrets).
 - `AppAppearance` (System / Light / Dark) with UserDefaults persistence, dynamic
   `StudioTheme` tokens for both appearances, and a rebuilt `SettingsView` using shared

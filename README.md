@@ -48,9 +48,21 @@ permissive terms with an AI-capture exclusion; not OSI open source.
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/battery-widget.png" width="360" alt="macOS Batteries widget showing the Keychron K10 at 100%"></td>
+    <td align="center"><img src="docs/images/notification.png" width="360" alt="Keychron K10 disconnected notification"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>macOS Batteries widget: Keychron K10 alongside laptop and mouse</sub></td>
+    <td align="center"><sub>Optional disconnect notification with last-seen battery level</sub></td>
+  </tr>
+</table>
+
 <p align="center">
-  <img src="docs/images/lighting-studio.png" width="1000" alt="K10 Studio Lighting Studio">
+  <img src="docs/images/lighting-studio.jpg" width="1000" alt="K10 Studio Lighting Studio in USB cable mode">
 </p>
+<p align="center"><sub>Lighting Studio in USB-C cable mode — drag-to-paint per-key theme, USB cable ready</sub></p>
 
 ## Supported keyboard
 
