@@ -43,7 +43,7 @@ submitted yet and the current developer build is not App Store compliant. Known 
 
 - `app/Resources/PrivacyInfo.xcprivacy`: no tracking, no collected data, UserDefaults
   reason `CA92.1`.
-- `Info.plist`: bundle id `dev.hasanalituran.k10battery`, version `1.0.0`, build `1`,
+- `Info.plist`: bundle id `dev.hasanalituran.k10battery`, version `1.0.1`, build `2`,
   `LSApplicationCategoryType` utilities, `LSUIElement`, minimum macOS 15.
 - No network code, no third-party runtime dependencies (TearPBT is test-only).
 - `scripts/package.sh` packages the DMG; `make app-store` builds the SPI-free variant.

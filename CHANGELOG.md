@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-26
+
 ### Fixed
 
 - Stale Input Monitoring after app-signing changes: README/release notes now explain
@@ -13,6 +15,12 @@ All notable changes to this project are documented here. The format follows
   `tccutil reset ListenEvent dev.hasanalituran.k10battery`, and the status menu offers a
   confirmation-gated **Reset Input Monitoring Permission…** action when permission is
   missing.
+
+### Changed
+
+- CI push runs are limited to `main` with superseded-run cancellation, avoiding duplicate
+  `push` + `pull_request` checks on PR branches.
+- Repository is public and links point to `hasanalituran/k10-studio`.
 
 ## [1.0.0] - 2026-12-26
 
