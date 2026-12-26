@@ -2,6 +2,27 @@ import AppKit
 import K10BatteryCore
 import os
 
+/// Persists keyboard-activity timestamps at most once per interval so typing does not
+/// rewrite UserDefaults on every HID input report.
+struct ActivityPersistThrottle {
+    let interval: TimeInterval
+    private(set) var lastPersistAt: Date?
+
+    init(interval: TimeInterval = 30) {
+        self.interval = interval
+    }
+
+    mutating func shouldPersist(at now: Date) -> Bool {
+        if let last = lastPersistAt, now.timeIntervalSince(last) < interval { return false }
+        lastPersistAt = now
+        return true
+    }
+
+    mutating func reset() {
+        lastPersistAt = nil
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelegate {
     private let log = Logger(subsystem: AppConfig.logSubsystem, category: "app")
     private var state: RefreshStateMachine
@@ -34,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var startedReader = false
     private var loginEnabled = LoginItem.isEnabled
     private var lastRendered: StatusMenuController.MenuContext?
-    private var lastActivityPersistAt: Date?
+    private var activityThrottle = ActivityPersistThrottle()
 
     override init() {
         state = RefreshStateMachine(now: Date())
@@ -110,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        persistLastKnown()
         publisher.withdraw()
     }
 
@@ -249,7 +271,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     }
 
     private func persistLastKnown() {
-        let defaults = UserDefaults.standard
+        Self.persistLastKnown(from: state, to: .standard)
+    }
+
+    /// Persists the known percentage and the connection time together, so a relaunch while
+    /// disconnected can never pair a fresh `lastSeen` with a stale percentage.
+    static func persistLastKnown(from state: RefreshStateMachine, to defaults: UserDefaults) {
         if let lastSeen = state.lastSeenAt {
             defaults.set(lastSeen, forKey: AppConfig.DefaultsKey.lastSeen)
         }
@@ -549,6 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         notifier.removeDisconnectNotification()
         lastAutoRefreshAt = now
         apply(state.deviceAttached(at: now))
+        activityThrottle.reset()
         persistLastKnown()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             self?.queryKeepAwakeState()
@@ -560,16 +588,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         let now = Date()
         disconnectPolicy.deviceDetached(at: now)
         apply(state.deviceDetached(at: now))
+        activityThrottle.reset()
         persistLastKnown()
     }
 
     func hidReaderActivity() {
         let now = Date()
         state.noteActivity(at: now)
-        // Key/consumer reports arrive continuously while typing; persist at most every 30 s.
-        if let last = lastActivityPersistAt, now.timeIntervalSince(last) < 30 { return }
-        lastActivityPersistAt = now
-        persistLastKnown()
+        if activityThrottle.shouldPersist(at: now) {
+            persistLastKnown()
+        }
     }
 
     func hidReaderRefreshAck() {

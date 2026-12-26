@@ -23,6 +23,14 @@ All notable changes to this project are documented here. The format follows
   on close; sliders take keyboard arrows and VoiceOver adjustment; swatches are
   labelled; Back and forth preview honours direction; bottom-bar controls keep their
   width at the minimum window size; menu titles in docs/comments match the UI.
+- Second review pass: light-mode muted text darkened for readable contrast, palette
+  swatches keep a visible border on light surfaces, Settings switches get a darker green
+  on-track with a visible off-track outline and native switch accessibility semantics,
+  segmented/direction controls expose selected state, menu pickers announce their row
+  label and value, `SettingsStore.sync` requires appearance, quit resets and persists
+  the last-seen state, persistence/throttle and disconnect-body helpers are tested, and
+  CI runs the app-store-flag tests, single-build packaging and uploads the package
+  artifact (checkout action bumped to v5).
 - Theme loading is bounded: a `themes.json` larger than 1 MiB is rejected without being
   read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
   with more than 144 entries fails decode, so a huge or corrupt file cannot cause

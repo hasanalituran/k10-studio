@@ -26,7 +26,8 @@ final class LightingStudioWindowController: NSWindowController, NSWindowDelegate
     }
 
     func windowWillClose(_ notification: Notification) {
-        onClose?()
+        let handler = onClose
+        DispatchQueue.main.async { handler?() }
     }
 
     func present() {

@@ -106,7 +106,7 @@ enum StudioTheme {
 
     // MARK: Surfaces
 
-    static let windowBackground = hex(light: 0xF4F5F8, dark: 0x0C0D11)
+    static let windowBackground = Color(nsColor: windowNSColor)
     static let sidebar = hex(light: 0xECEEF2, dark: 0x101217)
     static let stage = hex(light: 0xF6F7FA, dark: 0x111319)
     static let stageTop = hex(light: 0xF8F9FB, dark: 0x111319)
@@ -133,7 +133,7 @@ enum StudioTheme {
 
     static let text = hex(light: 0x16181D, dark: 0xF2F3F5)
     static let secondary = hex(light: 0x5D6573, dark: 0x9AA1AD)
-    static let muted = hex(light: 0x868D9B, dark: 0x6C7280)
+    static let muted = hex(light: 0x5F6672, dark: 0x7C8391)
     static let badgeText = hex(light: 0xFFFFFF, dark: 0x111318)
     static let selectedFill = hex(light: 0x1B1E25, dark: 0xEEF0F3)
     static let green = hex(light: 0x1E9E47, dark: 0x30D158)
@@ -142,6 +142,7 @@ enum StudioTheme {
     static let dangerText = hex(light: 0xB83232, dark: 0xFF8C8C)
     static let destructiveText = hex(light: 0xC42F2F, dark: 0xFF8B8B)
     static let defaultAccent = hex(light: 0x5B58D6, dark: 0x5856D6)
+    static let switchOn = hex(light: 0x1B8F42, dark: 0x1F8F45)
 
     // MARK: Keyboard & controls
 
@@ -149,6 +150,8 @@ enum StudioTheme {
     static let miniUnlitKey = veil(light: 0.16, dark: 0.11)
     static let litStroke = Color.white.opacity(0.2)
     static let sliderTrack = veil(light: 0.14, dark: 0.11)
+    static let switchOff = veil(light: 0.24, dark: 0.16)
+    static let iconShadow = shadow(light: 0.16, dark: 0.45)
     static let keyboardShadow = shadow(light: 0.14, dark: 0.32)
 
     static let cornerRadius: CGFloat = 8
@@ -279,7 +282,7 @@ private struct PaletteSwatch: View {
                 .frame(width: 24, height: 24)
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(StudioTheme.litStroke, lineWidth: 1)
+                        .strokeBorder(StudioTheme.strokeStrong, lineWidth: 1)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -350,6 +353,7 @@ struct StudioSlider: View {
         }
         .frame(height: 24)
         .focusable()
+        .focusEffectDisabled()
         .focused($focused)
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -401,6 +405,7 @@ struct StudioSegmented<Value: Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(value == option.value ? .isSelected : [])
             }
         }
         .padding(2)
@@ -504,7 +509,7 @@ struct StudioToggleStyle: ToggleStyle {
                 Spacer(minLength: 0)
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                     Capsule()
-                        .fill(configuration.isOn ? StudioTheme.green : StudioTheme.sliderTrack)
+                        .fill(configuration.isOn ? StudioTheme.switchOn : StudioTheme.switchOff)
                         .frame(width: 38, height: 22)
                     Circle()
                         .fill(Color.white)
@@ -514,7 +519,7 @@ struct StudioToggleStyle: ToggleStyle {
                 }
                 .overlay(
                     Capsule()
-                        .strokeBorder(StudioTheme.stroke, lineWidth: configuration.isOn ? 0 : 1)
+                        .strokeBorder(StudioTheme.strokeStrong, lineWidth: configuration.isOn ? 0 : 1)
                 )
             }
             .frame(minHeight: 44)
@@ -525,6 +530,7 @@ struct StudioToggleStyle: ToggleStyle {
             Toggle(isOn: configuration.$isOn) {
                 configuration.label
             }
+            .toggleStyle(.switch)
         }
     }
 }

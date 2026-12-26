@@ -20,7 +20,7 @@ final class SettingsStore: ObservableObject {
         disconnectNotificationsEnabled: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
         autoSleep: AutoSleepViewState,
-        appearance: AppAppearance = .dark
+        appearance: AppAppearance
     ) {
         self.notificationsEnabled = notificationsEnabled
         self.disconnectNotificationsEnabled = disconnectNotificationsEnabled
@@ -34,7 +34,7 @@ final class SettingsStore: ObservableObject {
         disconnectNotificationsEnabled: Bool,
         menuBarDisplayMode: MenuBarDisplayMode,
         autoSleep: AutoSleepViewState,
-        appearance: AppAppearance = .dark
+        appearance: AppAppearance
     ) {
         if self.notificationsEnabled != notificationsEnabled { self.notificationsEnabled = notificationsEnabled }
         if self.disconnectNotificationsEnabled != disconnectNotificationsEnabled {

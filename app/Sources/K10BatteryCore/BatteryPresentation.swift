@@ -110,7 +110,7 @@ public enum BatteryPresentation {
                     guard let seenAt = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
                     return "Last seen: \(percent)%, \(relativeTime(from: seenAt, to: now))"
                 }
-                guard let seenAt = snapshot.lastSeenAt else { return nil }
+                guard let seenAt = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
                 return "Last seen: \(relativeTime(from: seenAt, to: now))"
             }()
             return MenuPresentation(

@@ -75,7 +75,8 @@ final class AppAppearanceTests: XCTestCase {
                 isBusy: false,
                 canChange: true,
                 pendingVerification: false
-            )
+            ),
+            appearance: .dark
         )
         XCTAssertEqual(store.appearance, .dark)
         var received: AppAppearance?

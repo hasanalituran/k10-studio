@@ -14,7 +14,8 @@ final class SettingsWindowControllerTests: XCTestCase {
                 isBusy: false,
                 canChange: true,
                 pendingVerification: false
-            )
+            ),
+            appearance: .dark
         )
     }
 

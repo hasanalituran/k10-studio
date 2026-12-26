@@ -78,6 +78,36 @@ final class AppDelegatePersistenceTests: XCTestCase {
         XCTAssertEqual(state.lastSeenAt, newerRead)
     }
 
+    func testPersistLastKnownWritesPairedPercentUpdatedAtAndLastSeen() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var state = RefreshStateMachine(now: t0)
+        _ = state.deviceAttached(at: t0)
+        let readAt = t0.addingTimeInterval(2)
+        _ = state.liveReadSucceeded(83, at: readAt)
+        AppDelegate.persistLastKnown(from: state, to: defaults)
+        XCTAssertEqual(defaults.integer(forKey: AppConfig.DefaultsKey.lastPercent), 83)
+        XCTAssertEqual(defaults.object(forKey: AppConfig.DefaultsKey.lastUpdated) as? Date, readAt)
+        XCTAssertEqual(defaults.object(forKey: AppConfig.DefaultsKey.lastSeen) as? Date, readAt)
+
+        let detachAt = t0.addingTimeInterval(900)
+        _ = state.deviceDetached(at: detachAt)
+        AppDelegate.persistLastKnown(from: state, to: defaults)
+        XCTAssertEqual(defaults.integer(forKey: AppConfig.DefaultsKey.lastPercent), 83)
+        XCTAssertEqual(defaults.object(forKey: AppConfig.DefaultsKey.lastUpdated) as? Date, readAt)
+        XCTAssertEqual(defaults.object(forKey: AppConfig.DefaultsKey.lastSeen) as? Date, detachAt)
+    }
+
+    func testActivityPersistThrottleLimitsWritesAndResets() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var throttle = ActivityPersistThrottle(interval: 30)
+        XCTAssertTrue(throttle.shouldPersist(at: t0))
+        XCTAssertFalse(throttle.shouldPersist(at: t0.addingTimeInterval(10)))
+        XCTAssertFalse(throttle.shouldPersist(at: t0.addingTimeInterval(29)))
+        XCTAssertTrue(throttle.shouldPersist(at: t0.addingTimeInterval(30)))
+        throttle.reset()
+        XCTAssertTrue(throttle.shouldPersist(at: t0.addingTimeInterval(31)))
+    }
+
     func testSeedStateIgnoresMissingOrCorruptValues() {
         defaults.set("not a date", forKey: AppConfig.DefaultsKey.lastUpdated)
         defaults.set("not a date", forKey: AppConfig.DefaultsKey.lastSeen)

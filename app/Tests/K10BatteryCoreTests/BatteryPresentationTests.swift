@@ -158,6 +158,19 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertEqual(p.detailLine, "Last seen: 15 min ago")
     }
 
+    func testDisconnectedWithoutPercentFallsBackToUpdatedAt() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: nil,
+                updatedAt: now.addingTimeInterval(-900),
+                verified: false
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.detailLine, "Last seen: 15 min ago")
+    }
+
     func testDisconnectedWithNoLastSeenHasNoDetail() {
         let p = BatteryPresentation.menu(
             snapshot(connected: false, percent: nil, updatedAt: nil, verified: false),

@@ -41,7 +41,8 @@ struct SettingsView: View {
                     StudioSettingsRow(title: "Show") {
                         StudioMenuPicker(
                             options: MenuBarDisplayMode.allCases.map { ($0, $0.title) },
-                            value: store.menuBarDisplayMode
+                            value: store.menuBarDisplayMode,
+                            label: "Show"
                         ) { value in
                             store.menuBarDisplayMode = value
                             store.onMenuBarDisplayModeChange?(value)
@@ -59,7 +60,8 @@ struct SettingsView: View {
                     StudioSettingsRow(title: "Auto-sleep") {
                         StudioMenuPicker(
                             options: AutoSleepSetting.allCases.map { ($0, $0.title) },
-                            value: store.autoSleep.setting ?? .tenMinutes
+                            value: store.autoSleep.setting ?? .tenMinutes,
+                            label: "Auto-sleep"
                         ) { value in
                             store.onSelectAutoSleep?(value)
                         }
@@ -238,6 +240,7 @@ private struct StudioAutoSleepStatusRow: View {
 struct StudioMenuPicker<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
     let value: Value
+    var label: String? = nil
     let onChange: (Value) -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
@@ -286,6 +289,8 @@ struct StudioMenuPicker<Value: Hashable>: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .accessibilityLabel(Text(label ?? selectedTitle))
+        .accessibilityValue(Text(selectedTitle))
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.72)
         .onHover { hovering = $0 }
