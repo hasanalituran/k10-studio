@@ -170,6 +170,7 @@ final class TearPropertyTests: XCTestCase {
                 try cx.assert(menu.statusLine == "Keychron K10 — not connected", "disconnected status line")
                 try cx.assert(menu.isDimmed && !menu.isLow, "disconnected is dimmed, never low")
                 try cx.assert(menu.note == nil, "disconnected never shows a note (silent pending reconnect)")
+                try cx.assert(menu.caveat == nil, "disconnected has no voltage caveat")
                 return
             }
 
@@ -178,7 +179,8 @@ final class TearPropertyTests: XCTestCase {
                 try cx.assert(menu.isLow == (percent <= 20), "low only at 20% or below")
                 try cx.assert(!menu.isDimmed, "verified connected value is not dimmed")
                 try cx.assert(menu.statusLine == "Keychron K10 — \(percent)%", "verified status line")
-                try cx.assert(menu.detailLine == nil, "verified menu has no Updated detail line")
+                try cx.assert(menu.detailLine?.hasPrefix("Updated: ") == true, "verified menu shows Updated detail line")
+                try cx.assert(menu.caveat == "Voltage-based estimate — reads high while charging", "verified menu shows voltage estimate caveat")
                 if input.isRefreshing {
                     try cx.assert(menu.note == nil, "refreshing shows no note")
                 } else if input.failure {

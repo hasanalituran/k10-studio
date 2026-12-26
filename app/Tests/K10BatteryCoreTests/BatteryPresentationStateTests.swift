@@ -13,7 +13,10 @@ final class BatteryPresentationStateTests: XCTestCase {
         age: TimeInterval? = nil,
         verified: Bool = false,
         refreshing: Bool = false,
-        failure: Bool = false
+        failure: Bool = false,
+        lastSeenAge: TimeInterval? = nil,
+        cableMode: Bool = false,
+        liveStatus: LiveRefreshStatus = .unknown
     ) -> BatterySnapshot {
         BatterySnapshot(
             permissionGranted: permission,
@@ -22,7 +25,10 @@ final class BatteryPresentationStateTests: XCTestCase {
             updatedAt: age.map { now.addingTimeInterval(-$0) },
             verified: verified,
             isRefreshing: refreshing,
-            failure: failure
+            failure: failure,
+            lastSeenAt: lastSeenAge.map { now.addingTimeInterval(-$0) },
+            liveRefreshStatus: liveStatus,
+            isUSBCableMode: cableMode
         )
     }
 
@@ -35,6 +41,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         status: String,
         detail: String?,
         note: String?,
+        caveat: String? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
@@ -46,6 +53,7 @@ final class BatteryPresentationStateTests: XCTestCase {
         XCTAssertEqual(p.statusLine, status, "statusLine", file: file, line: line)
         XCTAssertEqual(p.detailLine, detail, "detailLine", file: file, line: line)
         XCTAssertEqual(p.note, note, "note", file: file, line: line)
+        XCTAssertEqual(p.caveat, caveat, "caveat", file: file, line: line)
     }
 
     func testNamedStatePermissionMissing() {
@@ -96,7 +104,8 @@ final class BatteryPresentationStateTests: XCTestCase {
             snap(percent: 42, age: 300, verified: false, refreshing: true),
             title: "42%", icon: "battery.50", low: false, dimmed: true,
             status: "Keychron K10 — refreshing…",
-            detail: "Last known: 42%, 5 min ago", note: nil
+            detail: "Last known: 42%, 5 min ago", note: nil,
+            caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -114,7 +123,8 @@ final class BatteryPresentationStateTests: XCTestCase {
             snap(percent: 42, age: 300, verified: false, failure: true),
             title: "42%", icon: "battery.50", low: false, dimmed: true,
             status: "Keychron K10 — couldn't refresh",
-            detail: "Last known: 42%, 5 min ago", note: "Press Refresh Now to retry"
+            detail: "Last known: 42%, 5 min ago", note: "Press Refresh Now to retry",
+            caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -122,7 +132,8 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: nil, note: nil
+            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago", note: nil,
+            caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -130,7 +141,8 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 10, age: 5, verified: true),
             title: "10%", icon: "battery.0", low: true, dimmed: false,
-            status: "Keychron K10 — 10%", detail: nil, note: nil
+            status: "Keychron K10 — 10%", detail: "Updated: just now", note: nil,
+            caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -138,8 +150,8 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true, refreshing: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: nil,
-            note: nil
+            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago",
+            note: nil, caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -147,8 +159,9 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true, failure: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: nil,
-            note: "Couldn't refresh — try Refresh Now"
+            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago",
+            note: "Couldn't refresh — try Refresh Now",
+            caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -156,8 +169,8 @@ final class BatteryPresentationStateTests: XCTestCase {
         expect(
             snap(percent: 84, age: 120, verified: true, refreshing: true, failure: true),
             title: "84%", icon: "battery.75", low: false, dimmed: false,
-            status: "Keychron K10 — 84%", detail: nil,
-            note: nil
+            status: "Keychron K10 — 84%", detail: "Updated: 2 min ago",
+            note: nil, caveat: BatteryPresentation.voltageEstimateCaveat
         )
     }
 
@@ -229,12 +242,13 @@ final class BatteryPresentationStateTests: XCTestCase {
                                         XCTAssertNil(p.note)
                                         continue
                                     }
-                                    if verified, let percent, age != nil {
+                                    if verified, let percent, let age {
                                         XCTAssertEqual(p.title, "\(percent)%")
                                         XCTAssertEqual(p.isLow, percent <= 20)
                                         XCTAssertFalse(p.isDimmed)
                                         XCTAssertEqual(p.statusLine, "Keychron K10 — \(percent)%")
-                                        XCTAssertNil(p.detailLine)
+                                        XCTAssertEqual(p.detailLine, "Updated: \(BatteryPresentation.relativeTime(from: now.addingTimeInterval(-age), to: now))")
+                                        XCTAssertEqual(p.caveat, BatteryPresentation.voltageEstimateCaveat)
                                         if refreshing {
                                             XCTAssertNil(p.note)
                                         } else if failure {
@@ -245,6 +259,7 @@ final class BatteryPresentationStateTests: XCTestCase {
                                     } else {
                                         XCTAssertTrue(p.isDimmed)
                                         XCTAssertFalse(p.isLow)
+                                        XCTAssertEqual(p.caveat, percent == nil ? nil : BatteryPresentation.voltageEstimateCaveat)
                                         if refreshing {
                                             XCTAssertNil(p.note)
                                             XCTAssertEqual(p.statusLine, "Keychron K10 — refreshing…")

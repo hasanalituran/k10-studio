@@ -394,4 +394,80 @@ final class RefreshStateMachineTests: XCTestCase {
         XCTAssertFalse(attached.verified)
         XCTAssertEqual(attached.percent, 42)
     }
+
+    func testAttachAndLiveSuccessExposeLiveCapability() {
+        var m = RefreshStateMachine(now: t0)
+        XCTAssertEqual(m.liveRefreshStatus, .unknown)
+        XCTAssertNil(m.lastReadWasLive)
+        XCTAssertEqual(m.deviceAttached(at: t0), [.readLiveBattery])
+        XCTAssertEqual(m.liveRefreshStatus, .unknown)
+        let readAt = t0.addingTimeInterval(0.05)
+        XCTAssertEqual(m.liveReadSucceeded(75, at: readAt), [.publishPowerSource(percent: 75)])
+        XCTAssertEqual(m.liveRefreshStatus, .live)
+        XCTAssertEqual(m.lastReadWasLive, true)
+        XCTAssertEqual(m.lastLiveReadAt, readAt)
+    }
+
+    func testAutoUnsupportedLiveFailureIsQuietAndRecordsCapability() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.auto, at: start), [.readLiveBattery])
+        XCTAssertEqual(
+            m.liveReadFailed(at: start.addingTimeInterval(0.05), kind: .unsupported, reason: "Firmware mismatch"),
+            []
+        )
+        XCTAssertEqual(m.phase, .idle)
+        XCTAssertEqual(m.liveRefreshStatus, .unsupported("Firmware mismatch"))
+        XCTAssertFalse(m.failure)
+        XCTAssertTrue(m.verified)
+        XCTAssertEqual(m.percent, 80)
+    }
+
+    func testAutoTemporaryLiveFailureRecordsFailedStatus() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        _ = m.requestRefresh(.auto, at: start)
+        XCTAssertEqual(
+            m.liveReadFailed(at: start.addingTimeInterval(0.05), kind: .temporary, reason: "Read failed"),
+            []
+        )
+        XCTAssertEqual(m.liveRefreshStatus, .failed("Read failed"))
+        XCTAssertFalse(m.failure)
+    }
+
+    func testFallbackReadKeepsLiveFailureStatusAndMarksNonLiveRead() {
+        var m = RefreshStateMachine(now: t0)
+        XCTAssertEqual(m.deviceAttached(at: t0), [.readLiveBattery])
+        XCTAssertEqual(
+            m.liveReadFailed(at: t0.addingTimeInterval(0.05), kind: .unsupported, reason: "Firmware mismatch"),
+            [.readBattery]
+        )
+        XCTAssertEqual(m.batteryReadSucceeded(74, at: t0.addingTimeInterval(0.1)), [.publishPowerSource(percent: 74)])
+        XCTAssertEqual(m.lastReadWasLive, false)
+        XCTAssertEqual(m.liveRefreshStatus, .unsupported("Firmware mismatch"))
+        XCTAssertTrue(m.verified)
+    }
+
+    func testManualUnsupportedLiveFailureStillFallsBackToRefreshCommand() {
+        var m = verifiedSession(at: t0)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.manual, at: start), [.readLiveBattery])
+        let failAt = start.addingTimeInterval(0.05)
+        XCTAssertEqual(
+            m.liveReadFailed(at: failAt, kind: .unsupported, reason: "Firmware mismatch"),
+            [.sendRefreshCommand]
+        )
+        XCTAssertEqual(m.liveRefreshStatus, .unsupported("Firmware mismatch"))
+        XCTAssertEqual(m.phase, .awaitingAck(deadline: failAt.addingTimeInterval(3)))
+        XCTAssertEqual(m.refreshCommandFailed(at: failAt.addingTimeInterval(0.2)), [])
+        XCTAssertTrue(m.failure)
+        XCTAssertEqual(m.liveRefreshStatus, .unsupported("Firmware mismatch"))
+    }
+
+    func testLiveRefreshIntervalShortensAtLowBattery() {
+        XCTAssertEqual(RefreshConfig.liveRefreshInterval(for: nil), 60)
+        XCTAssertEqual(RefreshConfig.liveRefreshInterval(for: 21), 60)
+        XCTAssertEqual(RefreshConfig.liveRefreshInterval(for: 20), 30)
+        XCTAssertEqual(RefreshConfig.liveRefreshInterval(for: 0), 30)
+    }
 }
