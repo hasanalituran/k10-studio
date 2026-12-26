@@ -121,8 +121,13 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Studio**.
   source + idle` (zero-drop, milliseconds). Timeout/failure → fallback: `.refreshCommand`
   (manual/idle) enters `awaitingAck…` (`B2 30` path); `.readBattery` (connect) enters
   `awaitingRead` (plain stored report, never `B2 30`); `.none` (auto: periodic every 60 s,
-  menu open) returns quietly to idle with no failure/backoff and never sends `B2 30`. `refreshDeferred` returns to idle
-  without failure from any in-flight phase; `deviceDetached` in `awaitingLiveRead` moves to
+  or 30 s when last verified percent ≤20%; menu open with open-menu rebuild on result)
+  returns quietly to idle with no failure/backoff and never sends `B2 30`. Entering a
+  fallback read clears a prior `.live` capability and sets `lastReadWasLive = nil`; a
+  fallback success sets `lastReadWasLive = false` without restoring `.live`. A verified
+  non-live reading shows `Showing fallback reading — live refresh unavailable` when no
+  more specific capability note applies. `refreshDeferred` returns to idle without failure
+  from any in-flight phase; `deviceDetached` in `awaitingLiveRead` moves to
   `pendingReconnect`; stray live/stored callbacks outside their phase are ignored.
 - Guards for trusting the live byte: version reply, app object pointer/vtable, battery
   object pointer/vtable, cached report ID/percent, converter pointer/vtable, config at

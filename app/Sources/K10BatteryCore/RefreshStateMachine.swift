@@ -331,6 +331,10 @@ public struct RefreshStateMachine {
     }
 
     private mutating func startRead(at now: Date) -> [RefreshEffect] {
+        if liveRefreshStatus == .live {
+            liveRefreshStatus = .unknown
+        }
+        lastReadWasLive = nil
         phase = .awaitingRead(nextAttemptAt: now, attemptsLeft: config.readRetryLimit)
         readOutstanding = true
         readDeadline = now.addingTimeInterval(config.readTimeout)

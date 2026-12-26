@@ -35,4 +35,99 @@ final class AppDelegateCapabilityTests: XCTestCase {
         XCTAssertNotNil(state.summary)
         XCTAssertTrue(state.summary?.contains("%/h") == true)
     }
+
+    func testDisplaySnapshotAppliesCableModeOnlyWhenDisconnected() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let disconnected = BatterySnapshot(
+            permissionGranted: true,
+            connected: false,
+            percent: 42,
+            updatedAt: now,
+            verified: false
+        )
+        let cable = AppDelegate.displaySnapshot(disconnected, usbCablePresent: true, isAsleep: true)
+        XCTAssertTrue(cable.isUSBCableMode)
+        XCTAssertTrue(cable.isAsleep)
+
+        let connected = BatterySnapshot(permissionGranted: true, connected: true, percent: 84, updatedAt: now, verified: true)
+        XCTAssertFalse(AppDelegate.displaySnapshot(connected, usbCablePresent: true, isAsleep: false).isUSBCableMode)
+        XCTAssertFalse(AppDelegate.displaySnapshot(disconnected, usbCablePresent: false, isAsleep: false).isUSBCableMode)
+    }
+
+    func testEffectiveAutoSleepStateRequiresVerifiedAndCableIsLive() {
+        let cable = AppDelegate.effectiveAutoSleepState(
+            usbCablePresent: true,
+            connected: false,
+            readStatus: .verified,
+            cachedSetting: .twentyMinutes,
+            isBusy: false,
+            isRefreshing: false,
+            queryInFlight: false,
+            pendingVerification: false
+        )
+        XCTAssertEqual(cable.readStatus, .cableMode)
+        XCTAssertNil(cable.setting)
+        XCTAssertFalse(cable.canChange)
+        XCTAssertFalse(cable.isKeepAwake)
+
+        let unplugged = AppDelegate.effectiveAutoSleepState(
+            usbCablePresent: false,
+            connected: false,
+            readStatus: .unknown,
+            cachedSetting: .twentyMinutes,
+            isBusy: false,
+            isRefreshing: false,
+            queryInFlight: false,
+            pendingVerification: false
+        )
+        XCTAssertEqual(unplugged.readStatus, .unknown)
+        XCTAssertNil(unplugged.setting)
+        XCTAssertFalse(unplugged.canChange)
+
+        let verified = AppDelegate.effectiveAutoSleepState(
+            usbCablePresent: false,
+            connected: true,
+            readStatus: .verified,
+            cachedSetting: .twentyMinutes,
+            isBusy: false,
+            isRefreshing: false,
+            queryInFlight: false,
+            pendingVerification: false
+        )
+        XCTAssertEqual(verified.readStatus, .verified)
+        XCTAssertEqual(verified.setting, .twentyMinutes)
+        XCTAssertTrue(verified.canChange)
+
+        let unverifiedStatuses: [AutoSleepReadStatus] = [
+            .unknown, .unsupported("Firmware mismatch"), .failed("Read failed"), .cableMode,
+        ]
+        for status in unverifiedStatuses {
+            let state = AppDelegate.effectiveAutoSleepState(
+                usbCablePresent: false,
+                connected: true,
+                readStatus: status,
+                cachedSetting: .never,
+                isBusy: false,
+                isRefreshing: false,
+                queryInFlight: false,
+                pendingVerification: false
+            )
+            XCTAssertNil(state.setting, "\(status)")
+            XCTAssertFalse(state.canChange, "\(status)")
+            XCTAssertFalse(state.isKeepAwake, "\(status)")
+            XCTAssertEqual(state.readStatus, status == .cableMode ? .unknown : status, "\(status)")
+        }
+
+        let busy = AppDelegate.effectiveAutoSleepState(
+            usbCablePresent: false,
+            connected: true,
+            readStatus: .verified,
+            cachedSetting: .twentyMinutes,
+            isBusy: true,
+            isRefreshing: false,
+            queryInFlight: false,
+            pendingVerification: false
+        )
+        XCTAssertFalse(busy.canChange)
+    }
 }

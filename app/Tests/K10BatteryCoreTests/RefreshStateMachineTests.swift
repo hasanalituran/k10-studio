@@ -470,4 +470,23 @@ final class RefreshStateMachineTests: XCTestCase {
         XCTAssertEqual(RefreshConfig.liveRefreshInterval(for: 20), 30)
         XCTAssertEqual(RefreshConfig.liveRefreshInterval(for: 0), 30)
     }
+
+    func testFallbackReadAfterDetachDoesNotRetainLiveCapability() {
+        var m = verifiedSession(at: t0)
+        XCTAssertEqual(m.liveRefreshStatus, .live)
+        let start = t0.addingTimeInterval(10)
+        XCTAssertEqual(m.requestRefresh(.auto, at: start), [.readLiveBattery])
+        XCTAssertEqual(m.deviceDetached(at: start.addingTimeInterval(0.1)), [])
+        XCTAssertEqual(m.phase, .pendingReconnect)
+
+        let attachAt = start.addingTimeInterval(5)
+        XCTAssertEqual(m.deviceAttached(at: attachAt), [.readBattery])
+        XCTAssertEqual(m.liveRefreshStatus, .unknown)
+        XCTAssertNil(m.lastReadWasLive)
+
+        let readAt = attachAt.addingTimeInterval(0.05)
+        XCTAssertEqual(m.batteryReadSucceeded(75, at: readAt), [.publishPowerSource(percent: 75)])
+        XCTAssertEqual(m.lastReadWasLive, false)
+        XCTAssertEqual(m.liveRefreshStatus, .unknown)
+    }
 }

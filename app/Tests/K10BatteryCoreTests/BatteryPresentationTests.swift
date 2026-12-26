@@ -262,4 +262,46 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertEqual(noHistory.detailLine, "Battery level unavailable over USB")
         XCTAssertNil(noHistory.note)
     }
+
+    func testUSBCableModeLastKnownUsesReadingTimeNotLastSeenTime() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: 42,
+                updatedAt: now.addingTimeInterval(-10800),
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-5),
+                isUSBCableMode: true
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.title, "—")
+        XCTAssertEqual(p.note, "Last known: 42%, 3 hr ago")
+
+        let noReading = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: nil,
+                updatedAt: nil,
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-5),
+                isUSBCableMode: true
+            ),
+            now: now
+        )
+        XCTAssertNil(noReading.note)
+    }
+
+    func testNonLiveVerifiedReadShowsFallbackNote() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                percent: 80,
+                updatedAt: now,
+                liveRefreshStatus: .unknown,
+                lastReadWasLive: false
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.note, "Showing fallback reading — live refresh unavailable")
+    }
 }

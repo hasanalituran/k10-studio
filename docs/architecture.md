@@ -239,15 +239,20 @@ live-read failure/timeout → fallback: `.refreshCommand` sends the verified `B2
 `.none` returns quietly to idle (periodic / menu-open auto refresh; never `B2 30`). The
 legacy `awaitingAck → awaitingReconnect/pendingReconnect → awaitingRead → idle` path is
 unchanged as the fallback. Triggers: attach/connect, periodic auto every 60 s while
-connected, menu open, manual Refresh Now, and the legacy idle-gated trigger (which only
-matters when the live read fails). Manual Refresh Now and auto refresh are instant and
-drop-free when the live guards match, and connect shows the fresh live percentage
-immediately. The idle/awake/backoff hooks now protect only the `B2 30` fallback path. The
-verified connected menu state no longer shows an "Updated: …" line (values refresh every
-minute + on menu open); the unverified "Last known/Last seen" lines remain. The
-disconnected "Last seen" line uses `lastSeenAt` (last attach/detach/activity/read) rather
-than the battery-read time `updatedAt`, and is persisted as `lastSeen` in UserDefaults
-(migrating from `lastUpdated` on older installs).
+connected (shortened to 30 s when the last verified percent is ≤20%), menu open (the open
+menu rebuilds when the async live result updates the context), manual Refresh Now, and
+the legacy idle-gated trigger (which only matters when the live read fails). Manual
+Refresh Now and auto refresh are instant and drop-free when the live guards match, and
+connect shows the fresh live percentage immediately. The idle/awake/backoff hooks protect
+only the `B2 30` fallback path. Live capability/freshness shows `liveRefreshStatus`
+(`unknown`/`live`/`unsupported`/`failed`) and `lastReadWasLive`; entering a fallback read
+clears a prior `.live` status and fallback reads are marked non-live so they never look
+like live readings. The verified connected menu state shows `Updated: <relative age>` plus
+the voltage-estimate caveat and passive capability notes; the unverified "Last known/Last
+seen" lines remain. USB cable mode shows an explicit unavailable state. The disconnected
+"Last seen" line uses `lastSeenAt` (last attach/detach/activity/read) rather than the
+battery-read time `updatedAt`, and is persisted as `lastSeen` in UserDefaults (migrating
+from `lastUpdated` on older installs).
 
 ### Keep Awake operation states
 

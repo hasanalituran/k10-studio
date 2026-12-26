@@ -80,13 +80,16 @@ public struct MenuPresentation: Equatable {
 public enum BatteryPresentation {
     public static let voltageEstimateCaveat = "Voltage-based estimate — reads high while charging"
 
-    private static func capabilityNote(for status: LiveRefreshStatus) -> String? {
-        switch status {
+    private static func capabilityNote(for snapshot: BatterySnapshot) -> String? {
+        switch snapshot.liveRefreshStatus {
         case .unsupported:
             return "Fast live refresh unsupported on this firmware — Refresh Now uses fallback"
         case .failed:
             return "Live refresh failed — showing last reading"
         case .unknown, .live:
+            if snapshot.lastReadWasLive == false {
+                return "Showing fallback reading — live refresh unavailable"
+            }
             return nil
         }
     }
@@ -132,11 +135,10 @@ public enum BatteryPresentation {
         guard snapshot.connected else {
             if snapshot.isUSBCableMode {
                 let lastKnown: String? = {
-                    guard let seen = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
-                    if let percent = snapshot.percent {
-                        return "Last known: \(percent)%, \(relativeTime(from: seen, to: now))"
+                    guard let percent = snapshot.percent, let updatedAt = snapshot.updatedAt else {
+                        return nil
                     }
-                    return "Last known: \(relativeTime(from: seen, to: now))"
+                    return "Last known: \(percent)%, \(relativeTime(from: updatedAt, to: now))"
                 }()
                 return MenuPresentation(
                     title: "—",
@@ -178,7 +180,7 @@ public enum BatteryPresentation {
             } else if snapshot.isAsleep {
                 note = "Asleep — press a key to wake"
             } else {
-                note = capabilityNote(for: snapshot.liveRefreshStatus)
+                note = capabilityNote(for: snapshot)
             }
             return MenuPresentation(
                 title: title,
@@ -208,7 +210,7 @@ public enum BatteryPresentation {
         if snapshot.failure {
             note = snapshot.isRefreshing ? nil : "Press Refresh Now to retry"
         } else {
-            note = capabilityNote(for: snapshot.liveRefreshStatus)
+            note = capabilityNote(for: snapshot)
         }
         return MenuPresentation(
             title: title,
