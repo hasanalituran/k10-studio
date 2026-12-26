@@ -10,7 +10,7 @@ testing.
 
 ```sh
 make test      # swift test --package-path app (unit + TearPBT property tests)
-make build     # signed app at app/build/K10 Battery.app
+make build     # signed app at app/build/K10 Studio.app
 make install   # build and copy to /Applications
 make package   # signed zip in dist/
 make app-store # SPI-free build variant

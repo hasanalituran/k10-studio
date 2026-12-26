@@ -1,4 +1,4 @@
-# K10 Battery
+# K10 Studio
 
 A tiny macOS menu bar app that shows the battery level of the **Keychron K10
 (K10-J1, original 2021, Bluetooth)** and registers it with macOS so it appears in
@@ -85,7 +85,7 @@ No firmware changes, no flashing, no network code, no keystrokes read or stored.
   the EEPROM map and failure handling.
 - **Menu bar display "None":** hides the menu bar item completely for people who only want
   the Batteries widget. The app keeps running (refresh, notifications and the widget keep
-  working). Reopen **K10 Battery** from Applications or Spotlight to bring up Settings
+  working). Reopen **K10 Studio** from Applications or Spotlight to bring up Settings
   again and switch the menu bar item back on.
 - **Settings…** (⌘,) opens a window with notifications, disconnect alerts, menu bar
   display mode, and the auto-sleep setting. **Done** (Return) closes it and returns to
@@ -131,19 +131,19 @@ Protocol reference, effect table, layout quirks and live hardware verification r
   `USB` cable mode (HFD lighting interface `usagePage 1 / usage 6`).
   Not for K10 QMK V2 / Pro / Max / HE.
 - **Input Monitoring** permission (System Settings → Privacy & Security → Input
-  Monitoring → **K10 Battery**), needed to read the Bluetooth keyboard's HID reports.
+  Monitoring → **K10 Studio**), needed to read the Bluetooth keyboard's HID reports.
 - Build: Xcode / Swift toolchain (the build script uses
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`).
 
 ## Build & install
 
 ```sh
-./app/build.sh              # builds app/build/K10 Battery.app, signs with Apple Development identity
-./app/build.sh --install    # also copies to /Applications/K10 Battery.app
-open "/Applications/K10 Battery.app"
+./app/build.sh              # builds app/build/K10 Studio.app, signs with Apple Development identity
+./app/build.sh --install    # also copies to /Applications/K10 Studio.app
+open "/Applications/K10 Studio.app"
 ```
 
-On first launch macOS opens the Input Monitoring pane; enable **K10 Battery**
+On first launch macOS opens the Input Monitoring pane; enable **K10 Studio**
 (accept *Quit & Reopen* if prompted). The menu bar item then shows the battery
 icon and percentage (red at ≤20%). Click it for status, battery history,
 **Refresh Now**, **Lighting Studio…**, **Settings…**, **Launch at Login**, and **Quit**.

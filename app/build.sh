@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-Apple Development: hasanalituran9@icloud.com (2A3T9M378G)}"
-APP_NAME="K10 Battery"
+APP_NAME="K10 Studio"
 BUILD_DIR="$PWD/build"
 APP_DIR="$BUILD_DIR/$APP_NAME.app"
 

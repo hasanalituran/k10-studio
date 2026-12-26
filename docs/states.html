@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>K10 Battery · Refresh state machine</title>
+  <title>K10 Studio · Refresh state machine</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -75,7 +75,7 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">K10 Battery · refresh flow</p>
+    <p class="eyebrow">K10 Studio · refresh flow</p>
     <h1>Refresh state machine</h1>
     <p class="lede">
       Five phases, one pure state machine (<code>RefreshStateMachine</code>). Every method takes
@@ -85,7 +85,7 @@
 
     <div class="diagram-wrap">
       <svg viewBox="0 0 1100 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="refresh-title refresh-desc">
-        <title id="refresh-title">K10 Battery refresh state machine</title>
+        <title id="refresh-title">K10 Studio refresh state machine</title>
         <desc id="refresh-desc">States Idle, AwaitingAck, AwaitingReconnect, PendingReconnect and AwaitingRead with transitions for manual or idle refresh, ack, detach, attach read, publish, retry, failure and deferred errors.</desc>
         <defs>
           <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">

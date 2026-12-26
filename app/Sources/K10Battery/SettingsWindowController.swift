@@ -79,7 +79,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.menu)
                     if store.menuBarDisplayMode == .none {
-                        footnote("Menu bar item hidden. Reopen K10 Battery from Applications or Spotlight to get back to Settings. The Batteries widget stays updated.")
+                        footnote("Menu bar item hidden. Reopen K10 Studio from Applications or Spotlight to get back to Settings. The Batteries widget stays updated.")
                     }
                 }
 
@@ -145,7 +145,7 @@ final class SettingsWindowController: NSWindowController {
         self.store = store
         let hosting = NSHostingController(rootView: SettingsView(store: store, onDone: onDone))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "K10 Battery Settings"
+        window.title = "K10 Studio Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
         window.center()

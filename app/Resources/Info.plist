@@ -9,9 +9,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>K10 Battery</string>
+	<string>K10 Studio</string>
 	<key>CFBundleDisplayName</key>
-	<string>K10 Battery</string>
+	<string>K10 Studio</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>

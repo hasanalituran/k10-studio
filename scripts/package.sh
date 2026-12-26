@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ./app/build.sh
-APP="app/build/K10 Battery.app"
+APP="app/build/K10 Studio.app"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
 DIST="$PWD/dist"
 ZIP="$DIST/K10Battery-$VERSION.zip"

@@ -3,7 +3,7 @@
 ## Overview
 
 ```
-┌──────────────────────────── K10 Battery.app ────────────────────────────┐
+┌──────────────────────────── K10 Studio.app ────────────────────────────┐
 │  AppDelegate (main thread)                                              │
 │    ├─ RefreshStateMachine (K10BatteryCore, pure)                       │
 │    ├─ IdleRefreshGate (K10BatteryCore) ← SystemIdle (IOHIDSystem)      │
@@ -128,7 +128,7 @@ is why automatic refresh is gated on the keyboard being awake.
 ## Lighting Studio (added 2026-12-25)
 
 ```
-┌──────────────────────────── K10 Battery.app ────────────────────────────┐
+┌──────────────────────────── K10 Studio.app ────────────────────────────┐
 │  AppDelegate ── LightingStudioModel (ObservableObject, main thread)     │
 │                   ├─ ThemeStore ── ~/Library/Application Support/...   │
 │                   ├─ USBKeyboardMonitor (IOHIDManager: USB HFD device)  │

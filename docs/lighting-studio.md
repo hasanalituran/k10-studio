@@ -1,6 +1,6 @@
 # Lighting Studio — protocol reference & usage
 
-The K10 Battery app includes a **Lighting Studio** window for building colour themes
+The K10 Studio app includes a **Lighting Studio** window for building colour themes
 (Solid, Per-key, Built-in effect) and pushing them to the Keychron K10 over **USB cable
 mode** using the Keychron HFD feature-report protocol.
 

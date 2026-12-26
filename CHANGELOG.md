@@ -36,6 +36,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Renamed the app to **K10 Studio**: display/bundle name, app bundle
+  (`/Applications/K10 Studio.app`), window/menu strings and docs. The bundle id
+  (`dev.hasanalituran.k10battery`), executable target, UserDefaults and Application
+  Support folder (`~/Library/Application Support/K10Battery/`) are unchanged so
+  themes/settings survive; after the path change Input Monitoring may need re-granting
+  and Launch at Login retoggling.
 - Settings window: added an explicit **Done** button (Return) that closes Settings and
   reopens the main menu (Esc closes it too); removed the Keyboard section's bottom
   explanatory footnote and its redundant auto-sleep status line (the line now shows only
@@ -53,9 +59,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- App icon: charcoal macOS icon tile with a bold white “K10” wordmark where the 0 is a
-  battery outline with a green charge block and terminal nub (`AppIcon.icns`, 16–1024 px,
-  wired via `CFBundleIconFile`).
+- App icon: charcoal macOS icon tile with a bold white “K10” wordmark for K10 Studio —
+  the 1 is an upright battery outline with green charge and a terminal nub, the 0 is a
+  full-colour RGB hue ring (`AppIcon.icns`, 16–1024 px, wired via `CFBundleIconFile`).
 - App-layer test target `K10BatteryTests` (depends on the `K10Battery` executable)
   covering `LightingStudioModel` through `LightingWriting` / `USBPresenceMonitoring`
   seams and fake writer/monitor: Apply gating on USB presence, one write at a time and
@@ -105,7 +111,7 @@ All notable changes to this project are documented here. The format follows
   from fresh post-reboot reads; reconnect window 45 s because a sleeping keyboard
   reattaches only after waking. Design and evidence: `docs/keep-awake-design.md`.
 - Menu bar display option **None**: hides the status item completely (Batteries-widget-only
-  use); reopening K10 Battery from Applications/Spotlight opens Settings.
+  use); reopening K10 Studio from Applications/Spotlight opens Settings.
 - Settings window polish: compact form with dropdown pickers for menu bar display and
   auto-sleep, status symbol, shorter footnotes.
 - EEPROM survey: the module's 255-byte storage map (sleep enable, timer mode, selector and

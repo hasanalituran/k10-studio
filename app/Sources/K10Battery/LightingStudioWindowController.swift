@@ -5,7 +5,7 @@ final class LightingStudioWindowController: NSWindowController {
     init(model: LightingStudioModel) {
         let hosting = NSHostingController(rootView: LightingStudioView(model: model))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "K10 Lighting Studio"
+        window.title = "K10 Studio — Lighting Studio"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.setContentSize(NSSize(width: 960, height: 660))
         window.minSize = NSSize(width: 900, height: 600)

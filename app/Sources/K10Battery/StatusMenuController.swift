@@ -160,7 +160,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit K10 Battery", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit K10 Studio", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 

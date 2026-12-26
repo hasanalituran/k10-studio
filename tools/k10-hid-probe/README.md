@@ -14,7 +14,7 @@ xcrun swiftc -O tools/k10-hid-probe/main.swift -o /tmp/k10probe \
 For live use on macOS, Input Monitoring is required. Launching the binary from a terminal
 attributes TCC to the terminal; the most reliable way to run this probe during development is
 a tiny `.app` bundle signed with the same bundle identifier (`dev.hasanalituran.k10battery`)
-and Apple Development identity as K10 Battery, launched with `open`:
+and Apple Development identity as K10 Studio, launched with `open`:
 
 ```sh
 TMP=$(mktemp -d)

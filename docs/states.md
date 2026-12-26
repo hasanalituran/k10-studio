@@ -86,7 +86,7 @@ and ≤ 20%. Relative time: `< 10 s` "just now", `< 60 s` "N sec ago", `< 60 min
 
 Menu items: status line, detail, note (disabled), separator, **Refresh Now** (enabled
 only when connected and not refreshing), **Launch at Login** (checkmark), **Grant Input
-Monitoring…** (only when permission missing), separator, **Quit K10 Battery**.
+Monitoring…** (only when permission missing), separator, **Quit K10 Studio**.
 
 
 ## Event hooks
