@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var keepAwakeQueryInFlight = false
     private var keepAwakePromptOpen = false
     private var autoSleepPendingVerification = false
+    private var keepAwakeReadStatus: AutoSleepReadStatus = .unknown
     private var lastAutoRefreshAt: Date?
     private var menuController: StatusMenuController!
     private var settingsWindow: SettingsWindowController?
@@ -441,16 +442,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     }
 
     private func effectiveAutoSleepState() -> AutoSleepViewState {
-        AutoSleepViewState(
-            setting: currentAutoSleepSetting(),
+        let status: AutoSleepReadStatus = (usbCablePresent && !state.connected)
+            ? .cableMode
+            : keepAwakeReadStatus
+        let verified = status == .verified
+        return AutoSleepViewState(
+            setting: verified ? currentAutoSleepSetting() : nil,
             isBusy: keepAwake.isBusy,
-            canChange: state.connected && !isRefreshing && !keepAwake.isBusy,
-            pendingVerification: autoSleepPendingVerification
+            canChange: state.connected && !isRefreshing && !keepAwake.isBusy
+                && !keepAwakeQueryInFlight && !autoSleepPendingVerification && verified,
+            pendingVerification: autoSleepPendingVerification,
+            readStatus: status
         )
+    }
+
+    static func autoSleepFailureStatus(_ failure: KeepAwakeController.Failure) -> AutoSleepReadStatus {
+        switch failure {
+        case .guardRejected, .versionQueryFailed, .unsupportedDevice:
+            return .unsupported(failure.message)
+        default:
+            return .failed(failure.message)
+        }
     }
 
     /// Read-only state query; never writes to the keyboard.
     private func queryKeepAwakeState() {
+        if usbCablePresent && !state.connected {
+            keepAwakeReadStatus = .cableMode
+            render()
+            return
+        }
         guard !keepAwake.isBusy, !keepAwakeQueryInFlight, state.connected else { return }
         keepAwakeQueryInFlight = true
         keepAwake.readState { [weak self] result in
@@ -460,7 +481,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             case .success(let readState):
                 self.applyKeepAwakeState(readState)
             case .failure(let failure):
-                self.log.debug("keep-awake read failed: \(failure.message, privacy: .public)")
+                let status = Self.autoSleepFailureStatus(failure)
+                self.keepAwakeReadStatus = status
+                if case .unsupported = status {
+                    self.autoSleepPendingVerification = false
+                }
+                self.log.info("keep-awake read failed: \(failure.message, privacy: .public)")
             }
             self.render()
         }
@@ -469,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func applyKeepAwakeState(_ readState: KeepAwakeReadState) {
         keepAwakeAutoSleep = readState.autoSleepEnabled
         keepAwakeTimerMode = readState.timerMode
+        keepAwakeReadStatus = .verified
         autoSleepPendingVerification = false
         persistKeepAwakeState()
     }
@@ -615,6 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     func hidReaderDeviceDetached() {
         log.info("device detached")
         let now = Date()
+        keepAwakeReadStatus = .unknown
         disconnectPolicy.deviceDetached(at: now)
         apply(state.deviceDetached(at: now))
         activityThrottle.reset()
