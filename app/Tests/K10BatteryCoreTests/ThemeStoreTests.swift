@@ -92,8 +92,14 @@ final class ThemeStoreTests: XCTestCase {
 
     func testWorstCaseLibraryAtThemeCapFitsAndReloads() throws {
         let maxName = String(repeating: "\u{0001}", count: LightingTheme.maxNameLength)
-        let colors: [LightingColor] = (0..<144).map { index in
-            LightingColor(r: UInt8(index), g: UInt8(143 - index), b: UInt8((index * 7) & 0xFF))
+        var colors: [LightingColor] = []
+        colors.reserveCapacity(144)
+        for index in 0..<144 {
+            let r = UInt8(index)
+            let g = UInt8(143 - index)
+            let blueByte = (index * 7) & 0xFF
+            let b = UInt8(blueByte)
+            colors.append(LightingColor(r: r, g: g, b: b))
         }
         let perKey = PerKeyConfig(colors: colors, brightness: 15)
         let effect = BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 15, direction: 3)
