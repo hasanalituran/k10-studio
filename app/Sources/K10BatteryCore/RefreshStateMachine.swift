@@ -12,6 +12,16 @@ public struct RefreshConfig: Equatable {
     public var liveReadTimeout: TimeInterval = 3
 
     public init() {}
+
+    public static let defaultLiveRefreshInterval: TimeInterval = 60
+    public static let lowBatteryLiveRefreshInterval: TimeInterval = 30
+    public static let lowBatteryThreshold = 20
+
+    /// Periodic live-read interval: slower normally, faster near the low-battery threshold.
+    public static func liveRefreshInterval(for percent: Int?) -> TimeInterval {
+        guard let percent, percent <= lowBatteryThreshold else { return defaultLiveRefreshInterval }
+        return lowBatteryLiveRefreshInterval
+    }
 }
 
 public enum RefreshTrigger {
@@ -68,6 +78,11 @@ public struct RefreshStateMachine {
     public private(set) var lastFailureAt: Date?
     /// Last moment the keyboard was connected/seen (attach, detach, activity or read).
     public private(set) var lastSeenAt: Date?
+    /// Capability/freshness of the zero-drop live path on this connection.
+    public private(set) var liveRefreshStatus: LiveRefreshStatus = .unknown
+    /// True when the last verified value came from the live path; false from fallback report.
+    public private(set) var lastReadWasLive: Bool?
+    public private(set) var lastLiveReadAt: Date?
 
     private var graceDeadline: Date?
     private var readOutstanding = false
@@ -116,6 +131,8 @@ public struct RefreshStateMachine {
         case .idle:
             verified = false
             refreshPending = false
+            liveRefreshStatus = .unknown
+            lastReadWasLive = nil
             phase = .awaitingLiveRead(
                 deadline: now.addingTimeInterval(config.liveReadTimeout),
                 fallback: .readBattery
@@ -165,13 +182,23 @@ public struct RefreshStateMachine {
     /// The fast live read succeeded (no reboot, no Bluetooth drop).
     public mutating func liveReadSucceeded(_ percent: Int, at now: Date) -> [RefreshEffect] {
         guard case .awaitingLiveRead = phase else { return [] }
+        liveRefreshStatus = .live
+        lastLiveReadAt = now
+        lastReadWasLive = true
         return finishReadSuccess(percent, at: now)
     }
 
     /// The fast live read failed or produced a guard mismatch. Falls back according to the
     /// phase's fallback: a `B2 30` refresh command, the plain stored-report read, or quietly
     /// nothing (`auto` trigger: keep the last verified value, no failure, no backoff).
-    public mutating func liveReadFailed(at now: Date) -> [RefreshEffect] {
+    public mutating func liveReadFailed(
+        at now: Date,
+        kind: LiveReadFailureKind = .temporary,
+        reason: String = "Live read failed"
+    ) -> [RefreshEffect] {
+        if case .awaitingLiveRead = phase {
+            liveRefreshStatus = kind == .unsupported ? .unsupported(reason) : .failed(reason)
+        }
         switch phase {
         case .awaitingLiveRead(_, .refreshCommand):
             phase = .awaitingAck(deadline: now.addingTimeInterval(config.ackTimeout))
@@ -221,6 +248,7 @@ public struct RefreshStateMachine {
 
     public mutating func batteryReadSucceeded(_ percent: Int, at now: Date) -> [RefreshEffect] {
         guard case .awaitingRead = phase else { return [] }
+        lastReadWasLive = false
         return finishReadSuccess(percent, at: now)
     }
 
@@ -251,7 +279,7 @@ public struct RefreshStateMachine {
         case .awaitingLiveRead(let deadline, _):
             if now >= deadline {
                 // Fast live read did not answer in time: fall back.
-                effects.append(contentsOf: liveReadFailed(at: now))
+                effects.append(contentsOf: liveReadFailed(at: now, reason: "Live battery read timed out"))
             }
         case .awaitingAck(let deadline):
             if now >= deadline { failRefresh(at: now) }
@@ -296,11 +324,17 @@ public struct RefreshStateMachine {
             isRefreshing: phase != .idle,
             failure: failure,
             isAsleep: isAsleep,
-            lastSeenAt: lastSeenAt
+            lastSeenAt: lastSeenAt,
+            liveRefreshStatus: liveRefreshStatus,
+            lastReadWasLive: lastReadWasLive
         )
     }
 
     private mutating func startRead(at now: Date) -> [RefreshEffect] {
+        if liveRefreshStatus == .live {
+            liveRefreshStatus = .unknown
+        }
+        lastReadWasLive = nil
         phase = .awaitingRead(nextAttemptAt: now, attemptsLeft: config.readRetryLimit)
         readOutstanding = true
         readDeadline = now.addingTimeInterval(config.readTimeout)

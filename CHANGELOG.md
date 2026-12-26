@@ -8,6 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Review minor cleanup: auto-sleep picker shows a neutral `—` placeholder while
+  unverified, Keep Awake/asleep policy inputs and selection use verified read state only,
+  the release workflow removes a temporary `.p12` on failure, and the settings window
+  test fixture uses verified auto-sleep state. README Gatekeeper wording clarified.
+- Charging-inflated battery history: verified readings more than 1 percentage point above
+  the last accepted sample are rejected as charging spikes, a persisted discontinuity is
+  recorded, `BatteryDrain` ignores pre-discontinuity samples, and legacy history (including
+  the old `68% → 100%` plateau) is sanitized on decode.
+- Verified menu now shows reading age (`Updated: …`), a voltage-estimate caveat, and
+  passive live-refresh capability notes instead of silently treating stale/fallback readings
+  as current. Auto-sleep no longer presents cached EEPROM state as current when the firmware
+  is unsupported, unreadable or in USB cable mode. Open menus rebuild when a live refresh
+  completes. USB cable mode shows an explicit “battery level unavailable over USB” state.
 - “Last seen” in the disconnected menu (and in disconnect notifications) showed the last
   battery-read time (`updatedAt`), which could be hours old, instead of when the keyboard
   was last connected/seen. `RefreshStateMachine` now tracks `lastSeenAt` (updated on
@@ -59,6 +72,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Project license changed from MIT to the **MIT + No Capture License (MITNC-1.1)** with
+  Copyright © 2026 Hasan TURAN; README/docs now describe the project as source-available
+  rather than OSI open source.
+- Periodic zero-drop live refresh shortens from 60 s to 30 s when the last verified battery
+  level is at or below 20% (never uses the `B2 30` fallback on periodic polls). Live-read
+  failures now carry capability status (`unsupported` vs temporary failure) and fallback
+  reads are marked as non-live.
+- Release packaging now produces `dist/K10-Studio-<version>.dmg` with a
+  drag-to-Applications layout and `K10-Studio-<version>.dmg.sha256` checksum instead of a
+  stale zip. CI uploads the DMG artifact; a separate tag-triggered release workflow
+  publishes GitHub Releases and automatically uses Developer ID signing + notarization once
+  all signing secrets are configured (all-or-nothing gate).
+- Open-source documentation refresh: concise third-party README with real status
+  menu/settings/Lighting Studio screenshots, install/Gatekeeper instructions, privacy and
+  limitations links, SECURITY.md, and updated contributing/architecture/state/App Store docs.
 - Settings window matches the Studio design: shared semantic light/dark tokens, brand
   header, quiet section groups with inset rows, Studio toggle switches, compact menu
   pickers, the same 58 pt footer with hairline and primary Done button. Added an
@@ -99,6 +127,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Capability/freshness state in `K10BatteryCore`: `LiveRefreshStatus`/`LiveReadFailureKind`,
+  `BatterySnapshot` live-status/last-read fields, `BatteryHistory.discontinuityAt` and
+  `dischargeSamples`, adaptive `RefreshConfig.liveRefreshInterval(for:)`, plus cable-mode
+  and auto-sleep capability view states with app wiring (`USBKeyboardMonitor` at app level,
+  `AppDelegate.liveFailureClassification` / `autoSleepFailureStatus`).
+- Source-available release assets: `docs/images/menu.png`, `docs/images/settings.png`,
+  `docs/images/battery-widget.png`, `docs/images/notification.png`,
+  `docs/images/lighting-studio.jpg`, `SECURITY.md`, and `.github/workflows/release.yml`
+  (tag-driven publish with all-or-nothing developer signing secrets).
 - `AppAppearance` (System / Light / Dark) with UserDefaults persistence, dynamic
   `StudioTheme` tokens for both appearances, and a rebuilt `SettingsView` using shared
   Studio components. Tests cover appearance defaults/round-trip/fallback, dynamic token

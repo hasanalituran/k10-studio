@@ -12,7 +12,10 @@ final class BatteryPresentationTests: XCTestCase {
         verified: Bool = true,
         isRefreshing: Bool = false,
         failure: Bool = false,
-        lastSeenAt: Date? = nil
+        lastSeenAt: Date? = nil,
+        liveRefreshStatus: LiveRefreshStatus = .unknown,
+        lastReadWasLive: Bool? = nil,
+        isUSBCableMode: Bool = false
     ) -> BatterySnapshot {
         BatterySnapshot(
             permissionGranted: permissionGranted,
@@ -22,7 +25,10 @@ final class BatteryPresentationTests: XCTestCase {
             verified: verified,
             isRefreshing: isRefreshing,
             failure: failure,
-            lastSeenAt: lastSeenAt
+            lastSeenAt: lastSeenAt,
+            liveRefreshStatus: liveRefreshStatus,
+            lastReadWasLive: lastReadWasLive,
+            isUSBCableMode: isUSBCableMode
         )
     }
 
@@ -67,7 +73,8 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertTrue(p.isLow)
         XCTAssertFalse(p.isDimmed)
         XCTAssertEqual(p.statusLine, "Keychron K10 — 10%")
-        XCTAssertNil(p.detailLine)
+        XCTAssertEqual(p.detailLine, "Updated: 2 min ago")
+        XCTAssertEqual(p.caveat, BatteryPresentation.voltageEstimateCaveat)
         XCTAssertNil(p.note)
     }
 
@@ -84,6 +91,8 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertNil(refreshing.note)
         XCTAssertEqual(refreshing.title, "80%")
         XCTAssertFalse(refreshing.isDimmed)
+        XCTAssertEqual(refreshing.detailLine, "Updated: just now")
+        XCTAssertEqual(refreshing.caveat, BatteryPresentation.voltageEstimateCaveat)
 
         let failed = BatteryPresentation.menu(
             snapshot(percent: 80, updatedAt: now, failure: true),
@@ -91,6 +100,8 @@ final class BatteryPresentationTests: XCTestCase {
         )
         XCTAssertEqual(failed.note, "Couldn't refresh — try Refresh Now")
         XCTAssertEqual(failed.title, "80%")
+        XCTAssertEqual(failed.detailLine, "Updated: just now")
+        XCTAssertEqual(failed.caveat, BatteryPresentation.voltageEstimateCaveat)
     }
 
     func testConnectedUnverifiedShowsDimmedLastKnown() {
@@ -104,6 +115,7 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertFalse(reading.isLow)
         XCTAssertEqual(reading.statusLine, "Keychron K10 — reading battery…")
         XCTAssertEqual(reading.detailLine, "Last known: 42%, 5 min ago")
+        XCTAssertEqual(reading.caveat, BatteryPresentation.voltageEstimateCaveat)
 
         let refreshing = BatteryPresentation.menu(
             snapshot(percent: 42, updatedAt: now.addingTimeInterval(-300), verified: false, isRefreshing: true),
@@ -177,5 +189,119 @@ final class BatteryPresentationTests: XCTestCase {
             now: now
         )
         XCTAssertNil(p.detailLine)
+    }
+
+    func testVerifiedShowsFreshnessAndVoltageEstimateCaveat() {
+        let p = BatteryPresentation.menu(
+            snapshot(percent: 84, updatedAt: now.addingTimeInterval(-120)),
+            now: now
+        )
+        XCTAssertEqual(p.detailLine, "Updated: 2 min ago")
+        XCTAssertEqual(p.caveat, "Voltage-based estimate — reads high while charging")
+        XCTAssertNil(p.note)
+    }
+
+    func testLiveCapabilityNotes() {
+        let unsupported = BatteryPresentation.menu(
+            snapshot(
+                percent: 80,
+                updatedAt: now,
+                liveRefreshStatus: .unsupported("Firmware mismatch"),
+                lastReadWasLive: false
+            ),
+            now: now
+        )
+        XCTAssertEqual(unsupported.note, "Fast live refresh unsupported on this firmware — Refresh Now uses fallback")
+        XCTAssertEqual(unsupported.detailLine, "Updated: just now")
+        XCTAssertEqual(unsupported.caveat, BatteryPresentation.voltageEstimateCaveat)
+
+        let failed = BatteryPresentation.menu(
+            snapshot(percent: 80, updatedAt: now, liveRefreshStatus: .failed("Read failed")),
+            now: now
+        )
+        XCTAssertEqual(failed.note, "Live refresh failed — showing last reading")
+
+        let hardFailure = BatteryPresentation.menu(
+            snapshot(
+                percent: 80,
+                updatedAt: now,
+                failure: true,
+                liveRefreshStatus: .unsupported("Firmware mismatch")
+            ),
+            now: now
+        )
+        XCTAssertEqual(hardFailure.note, "Couldn't refresh — try Refresh Now")
+    }
+
+    func testUSBCableModeShowsUnavailableStateAndLastKnownOnlyAsNote() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: 42,
+                updatedAt: now.addingTimeInterval(-10800),
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-10800),
+                isUSBCableMode: true
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.title, "—")
+        XCTAssertEqual(p.iconName, "battery.0")
+        XCTAssertTrue(p.isDimmed)
+        XCTAssertFalse(p.isLow)
+        XCTAssertEqual(p.statusLine, "Keychron K10 — USB cable mode")
+        XCTAssertEqual(p.detailLine, "Battery level unavailable over USB")
+        XCTAssertEqual(p.note, "Last known: 42%, 3 hr ago")
+        XCTAssertNil(p.caveat)
+
+        let noHistory = BatteryPresentation.menu(
+            snapshot(connected: false, verified: false, isUSBCableMode: true),
+            now: now
+        )
+        XCTAssertEqual(noHistory.statusLine, "Keychron K10 — USB cable mode")
+        XCTAssertEqual(noHistory.detailLine, "Battery level unavailable over USB")
+        XCTAssertNil(noHistory.note)
+    }
+
+    func testUSBCableModeLastKnownUsesReadingTimeNotLastSeenTime() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: 42,
+                updatedAt: now.addingTimeInterval(-10800),
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-5),
+                isUSBCableMode: true
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.title, "—")
+        XCTAssertEqual(p.note, "Last known: 42%, 3 hr ago")
+
+        let noReading = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: nil,
+                updatedAt: nil,
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-5),
+                isUSBCableMode: true
+            ),
+            now: now
+        )
+        XCTAssertNil(noReading.note)
+    }
+
+    func testNonLiveVerifiedReadShowsFallbackNote() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                percent: 80,
+                updatedAt: now,
+                liveRefreshStatus: .unknown,
+                lastReadWasLive: false
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.note, "Showing fallback reading — live refresh unavailable")
     }
 }

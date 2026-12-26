@@ -42,7 +42,14 @@ if [[ "$SIGN_IDENTITY" != "-" ]] && ! security find-identity -v -p codesigning 2
   SIGN_IDENTITY="-"
 fi
 
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_DIR"
+case "$SIGN_IDENTITY" in
+  "Developer ID Application"*)
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+    ;;
+  *)
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP_DIR"
+    ;;
+esac
 codesign --verify --strict "$APP_DIR"
 codesign -dv "$APP_DIR" 2>&1 | grep -E "Identifier|Authority|TeamIdentifier" || true
 echo "built $APP_DIR"

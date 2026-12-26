@@ -20,6 +20,23 @@ submitted yet and the current developer build is not App Store compliant. Known 
 - `SMAppService.mainApp` login items and Input Monitoring TCC prompts should be tested
   in the sandboxed, signed build.
 
+## Distribution
+
+- The public source-available distribution uses a versioned DMG + SHA-256 checksum attached to
+  GitHub Releases. It is currently ad-hoc signed (Apple Development locally / ad-hoc in CI)
+  because a paid Apple Developer account is not configured yet; users must approve the
+  first launch via Gatekeeper (right-click Open or System Settings → Privacy & Security →
+  Open Anyway). See the README install section.
+- `scripts/package.sh` produces `dist/K10-Studio-<version>.dmg` and `.dmg.sha256`. When a
+  Developer ID Application certificate and notarization credentials are configured, it
+  signs with hardened runtime + timestamp, notarizes with `notarytool`, staples, and
+  verifies with `spctl`. `REQUIRE_NOTARIZATION=1` fails instead of emitting an unnotarized
+  artifact.
+- CI (`.github/workflows/ci.yml`) uploads the ad-hoc DMG as a build artifact; the
+  tag-triggered release workflow (`.github/workflows/release.yml`) publishes GitHub
+  Releases and switches automatically to Developer ID + notarization once all signing
+  secrets are set (all-or-nothing gate). These secrets belong only in the release workflow.
+
 ## Already prepared
 
 - `app/Resources/PrivacyInfo.xcprivacy`: no tracking, no collected data, UserDefaults
@@ -27,7 +44,7 @@ submitted yet and the current developer build is not App Store compliant. Known 
 - `Info.plist`: bundle id `dev.hasanalituran.k10battery`, version `1.0.0`, build `1`,
   `LSApplicationCategoryType` utilities, `LSUIElement`, minimum macOS 15.
 - No network code, no third-party runtime dependencies (TearPBT is test-only).
-- `scripts/package.sh` builds a signed zip; `make app-store` builds the SPI-free variant.
+- `scripts/package.sh` packages the DMG; `make app-store` builds the SPI-free variant.
 - CI runs tests and both builds.
 
 ## Before submitting

@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var keepAwakeQueryInFlight = false
     private var keepAwakePromptOpen = false
     private var autoSleepPendingVerification = false
+    private var keepAwakeReadStatus: AutoSleepReadStatus = .unknown
     private var lastAutoRefreshAt: Date?
     private var menuController: StatusMenuController!
     private var settingsWindow: SettingsWindowController?
@@ -56,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var loginEnabled = LoginItem.isEnabled
     private var lastRendered: StatusMenuController.MenuContext?
     private var activityThrottle = ActivityPersistThrottle()
+    private let cableMonitor = USBKeyboardMonitor()
+    private var usbCablePresent = false
 
     override init() {
         state = RefreshStateMachine(now: Date())
@@ -106,6 +109,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         )
         lightingModel.start()
         reader.delegate = self
+        cableMonitor.onChange = { [weak self] present in
+            guard let self else { return }
+            self.usbCablePresent = present
+            self.render()
+        }
+        cableMonitor.start()
 
         notifier.configure()
         notifier.onRefreshNow = { [weak self] in self?.refreshNow() }
@@ -181,14 +190,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         maybeAutoLiveRefresh(at: now)
     }
 
-    /// Periodic zero-drop live refresh (every 60 s while connected). Never sends B2 30, so it
+    /// Periodic zero-drop live refresh (60 s normally, 30 s at ≤20%). Never sends B2 30, so it
     /// is safe during active use and does not need the idle/awake gating used by the legacy
     /// fallback path.
     private func maybeAutoLiveRefresh(at now: Date) {
         guard state.connected, case .idle = state.phase else { return }
         guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
         guard !AwayDetector.isAwayFromMac() else { return }
-        if let last = lastAutoRefreshAt, now.timeIntervalSince(last) < AppConfig.autoRefreshInterval { return }
+        let interval = RefreshConfig.liveRefreshInterval(for: state.percent)
+        if let last = lastAutoRefreshAt, now.timeIntervalSince(last) < interval { return }
         lastAutoRefreshAt = now
         apply(state.requestRefresh(.auto, at: now))
     }
@@ -255,10 +265,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
                     self.persistLastKnown()
                 }
             case .failure(let failure):
-                self.log.info("live battery unavailable (\(failure.message, privacy: .public)); falling back")
-                self.apply(self.state.liveReadFailed(at: Date()))
+                let (kind, reason) = Self.liveFailureClassification(failure)
+                self.log.info("live battery unavailable (\(reason, privacy: .public)); falling back")
+                self.apply(self.state.liveReadFailed(at: Date(), kind: kind, reason: reason))
             }
         }
+    }
+
+    static func liveFailureClassification(
+        _ failure: BatteryLiveReader.Failure
+    ) -> (LiveReadFailureKind, String) {
+        let kind: LiveReadFailureKind
+        switch failure {
+        case .guardRejected, .versionQueryFailed, .unsupportedDevice, .ambiguousDevice:
+            kind = .unsupported
+        case .deviceUnavailable, .readFailed, .busy:
+            kind = .temporary
+        }
+        return (kind, failure.message)
     }
 
     // MARK: - Persistence
@@ -418,16 +442,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     }
 
     private func effectiveAutoSleepState() -> AutoSleepViewState {
-        AutoSleepViewState(
-            setting: currentAutoSleepSetting(),
+        Self.effectiveAutoSleepState(
+            usbCablePresent: usbCablePresent,
+            connected: state.connected,
+            readStatus: keepAwakeReadStatus,
+            cachedSetting: currentAutoSleepSetting(),
             isBusy: keepAwake.isBusy,
-            canChange: state.connected && !isRefreshing && !keepAwake.isBusy,
+            isRefreshing: isRefreshing,
+            queryInFlight: keepAwakeQueryInFlight,
             pendingVerification: autoSleepPendingVerification
         )
     }
 
+    static func effectiveAutoSleepState(
+        usbCablePresent: Bool,
+        connected: Bool,
+        readStatus: AutoSleepReadStatus,
+        cachedSetting: AutoSleepSetting?,
+        isBusy: Bool,
+        isRefreshing: Bool,
+        queryInFlight: Bool,
+        pendingVerification: Bool
+    ) -> AutoSleepViewState {
+        let status: AutoSleepReadStatus
+        if usbCablePresent && !connected {
+            status = .cableMode
+        } else if readStatus == .cableMode {
+            status = .unknown
+        } else {
+            status = readStatus
+        }
+        let verified = status == .verified
+        return AutoSleepViewState(
+            setting: verified ? cachedSetting : nil,
+            isBusy: isBusy,
+            canChange: connected && !isRefreshing && !isBusy && !queryInFlight
+                && !pendingVerification && verified,
+            pendingVerification: pendingVerification,
+            readStatus: status
+        )
+    }
+
+    static func displaySnapshot(
+        _ snapshot: BatterySnapshot,
+        usbCablePresent: Bool,
+        isAsleep: Bool
+    ) -> BatterySnapshot {
+        var display = snapshot
+        display.isAsleep = isAsleep
+        display.isUSBCableMode = usbCablePresent && !snapshot.connected
+        return display
+    }
+
+    static func autoSleepFailureStatus(_ failure: KeepAwakeController.Failure) -> AutoSleepReadStatus {
+        switch failure {
+        case .guardRejected, .versionQueryFailed, .unsupportedDevice:
+            return .unsupported(failure.message)
+        default:
+            return .failed(failure.message)
+        }
+    }
+
     /// Read-only state query; never writes to the keyboard.
     private func queryKeepAwakeState() {
+        if usbCablePresent && !state.connected {
+            keepAwakeReadStatus = .unknown
+            render()
+            return
+        }
         guard !keepAwake.isBusy, !keepAwakeQueryInFlight, state.connected else { return }
         keepAwakeQueryInFlight = true
         keepAwake.readState { [weak self] result in
@@ -437,7 +519,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             case .success(let readState):
                 self.applyKeepAwakeState(readState)
             case .failure(let failure):
-                self.log.debug("keep-awake read failed: \(failure.message, privacy: .public)")
+                let status = Self.autoSleepFailureStatus(failure)
+                self.keepAwakeReadStatus = status
+                if case .unsupported = status {
+                    self.autoSleepPendingVerification = false
+                }
+                self.log.info("keep-awake read failed: \(failure.message, privacy: .public)")
             }
             self.render()
         }
@@ -446,6 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func applyKeepAwakeState(_ readState: KeepAwakeReadState) {
         keepAwakeAutoSleep = readState.autoSleepEnabled
         keepAwakeTimerMode = readState.timerMode
+        keepAwakeReadStatus = .verified
         autoSleepPendingVerification = false
         persistKeepAwakeState()
     }
@@ -453,6 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func autoSleepSelected(_ setting: AutoSleepSetting) {
         guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
         guard state.connected, case .idle = state.phase else { return }
+        guard keepAwakeReadStatus == .verified else { render(); return }
         if currentAutoSleepSetting() == setting {
             render()
             return
@@ -522,11 +611,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     // MARK: - Rendering
 
-    private func makeHistoryViewState(now: Date) -> HistoryViewState {
+    static func makeHistoryViewState(history: BatteryHistory, now: Date) -> HistoryViewState {
         let recent = history.recent(now: now, window: BatteryDrain.window)
         let points = recent.count >= 2 ? BatterySparkline.points(values: recent.map(\.percent)) : []
-        let summary = BatteryDrain.estimate(samples: history.samples, now: now).map(BatteryDrain.summary(for:))
+        let discharge = history.dischargeSamples(now: now, window: BatteryDrain.window)
+        let summary = BatteryDrain.estimate(samples: discharge, now: now).map(BatteryDrain.summary(for:))
         return HistoryViewState(points: points, summary: summary, sampleCount: recent.count)
+    }
+
+    private func makeHistoryViewState(now: Date) -> HistoryViewState {
+        Self.makeHistoryViewState(history: history, now: now)
     }
 
     private func render() {
@@ -537,13 +631,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             lastActivityAt: state.lastActivityAt,
             lastAttachAt: state.lastAttachAt,
             now: now,
-            autoSleepEnabled: keepAwakeAutoSleep,
-            timerMode: keepAwakeTimerMode
+            autoSleepEnabled: keepAwakeReadStatus == .verified ? keepAwakeAutoSleep : nil,
+            timerMode: keepAwakeReadStatus == .verified ? keepAwakeTimerMode : nil
         )
-        var displaySnapshot = snapshot
-        displaySnapshot.isAsleep = sleepState.isAsleep
+        let displaySnapshot = Self.displaySnapshot(
+            snapshot,
+            usbCablePresent: usbCablePresent,
+            isAsleep: sleepState.isAsleep
+        )
         let presentation = BatteryPresentation.menu(displaySnapshot, now: now)
-        let tooltipParts = ["Keychron K10 — \(presentation.title)", presentation.detailLine, presentation.note]
+        let tooltipParts = ["Keychron K10 — \(presentation.title)", presentation.detailLine, presentation.note, presentation.caveat]
         let autoSleepView = effectiveAutoSleepState()
         let context = StatusMenuController.MenuContext(
             presentation: presentation,
@@ -586,6 +683,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     func hidReaderDeviceDetached() {
         log.info("device detached")
         let now = Date()
+        keepAwakeReadStatus = .unknown
         disconnectPolicy.deviceDetached(at: now)
         apply(state.deviceDetached(at: now))
         activityThrottle.reset()

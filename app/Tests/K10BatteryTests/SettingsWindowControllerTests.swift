@@ -13,7 +13,8 @@ final class SettingsWindowControllerTests: XCTestCase {
                 setting: .twentyMinutes,
                 isBusy: false,
                 canChange: true,
-                pendingVerification: false
+                pendingVerification: false,
+                readStatus: .verified
             ),
             appearance: .dark
         )

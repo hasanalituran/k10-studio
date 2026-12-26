@@ -13,6 +13,9 @@ public struct BatterySnapshot: Equatable {
     /// Last moment the keyboard was connected / seen (attach, detach, activity or read),
     /// independent of when the battery value was last refreshed.
     public var lastSeenAt: Date?
+    public var liveRefreshStatus: LiveRefreshStatus
+    public var lastReadWasLive: Bool?
+    public var isUSBCableMode: Bool
 
     public init(
         permissionGranted: Bool = false,
@@ -23,7 +26,10 @@ public struct BatterySnapshot: Equatable {
         isRefreshing: Bool = false,
         failure: Bool = false,
         isAsleep: Bool = false,
-        lastSeenAt: Date? = nil
+        lastSeenAt: Date? = nil,
+        liveRefreshStatus: LiveRefreshStatus = .unknown,
+        lastReadWasLive: Bool? = nil,
+        isUSBCableMode: Bool = false
     ) {
         self.permissionGranted = permissionGranted
         self.connected = connected
@@ -34,6 +40,9 @@ public struct BatterySnapshot: Equatable {
         self.failure = failure
         self.isAsleep = isAsleep
         self.lastSeenAt = lastSeenAt
+        self.liveRefreshStatus = liveRefreshStatus
+        self.lastReadWasLive = lastReadWasLive
+        self.isUSBCableMode = isUSBCableMode
     }
 }
 
@@ -45,6 +54,7 @@ public struct MenuPresentation: Equatable {
     public let statusLine: String
     public let detailLine: String?
     public let note: String?
+    public let caveat: String?
 
     public init(
         title: String,
@@ -53,7 +63,8 @@ public struct MenuPresentation: Equatable {
         isDimmed: Bool,
         statusLine: String,
         detailLine: String?,
-        note: String?
+        note: String?,
+        caveat: String? = nil
     ) {
         self.title = title
         self.iconName = iconName
@@ -62,10 +73,27 @@ public struct MenuPresentation: Equatable {
         self.statusLine = statusLine
         self.detailLine = detailLine
         self.note = note
+        self.caveat = caveat
     }
 }
 
 public enum BatteryPresentation {
+    public static let voltageEstimateCaveat = "Voltage-based estimate — reads high while charging"
+
+    private static func capabilityNote(for snapshot: BatterySnapshot) -> String? {
+        switch snapshot.liveRefreshStatus {
+        case .unsupported:
+            return "Fast live refresh unsupported on this firmware — Refresh Now uses fallback"
+        case .failed:
+            return "Live refresh failed — showing last reading"
+        case .unknown, .live:
+            if snapshot.lastReadWasLive == false {
+                return "Showing fallback reading — live refresh unavailable"
+            }
+            return nil
+        }
+    }
+
     public static func iconName(for percent: Int?) -> String {
         guard let percent else { return "battery.0" }
         switch percent {
@@ -105,6 +133,23 @@ public enum BatteryPresentation {
         let icon = iconName(for: snapshot.percent)
 
         guard snapshot.connected else {
+            if snapshot.isUSBCableMode {
+                let lastKnown: String? = {
+                    guard let percent = snapshot.percent, let updatedAt = snapshot.updatedAt else {
+                        return nil
+                    }
+                    return "Last known: \(percent)%, \(relativeTime(from: updatedAt, to: now))"
+                }()
+                return MenuPresentation(
+                    title: "—",
+                    iconName: "battery.0",
+                    isLow: false,
+                    isDimmed: true,
+                    statusLine: "Keychron K10 — USB cable mode",
+                    detailLine: "Battery level unavailable over USB",
+                    note: lastKnown
+                )
+            }
             let detail: String? = {
                 if let percent = snapshot.percent {
                     guard let seenAt = snapshot.lastSeenAt ?? snapshot.updatedAt else { return nil }
@@ -135,7 +180,7 @@ public enum BatteryPresentation {
             } else if snapshot.isAsleep {
                 note = "Asleep — press a key to wake"
             } else {
-                note = nil
+                note = capabilityNote(for: snapshot)
             }
             return MenuPresentation(
                 title: title,
@@ -143,8 +188,9 @@ public enum BatteryPresentation {
                 isLow: percent <= 20,
                 isDimmed: false,
                 statusLine: "Keychron K10 — \(percent)%",
-                detailLine: nil,
-                note: note
+                detailLine: snapshot.updatedAt.map { "Updated: \(relativeTime(from: $0, to: now))" },
+                note: note,
+                caveat: voltageEstimateCaveat
             )
         }
 
@@ -160,7 +206,12 @@ public enum BatteryPresentation {
         } else {
             status = "Keychron K10 — reading battery…"
         }
-        let note: String? = (snapshot.failure && !snapshot.isRefreshing) ? "Press Refresh Now to retry" : nil
+        let note: String?
+        if snapshot.failure {
+            note = snapshot.isRefreshing ? nil : "Press Refresh Now to retry"
+        } else {
+            note = capabilityNote(for: snapshot)
+        }
         return MenuPresentation(
             title: title,
             iconName: icon,
@@ -168,7 +219,8 @@ public enum BatteryPresentation {
             isDimmed: true,
             statusLine: status,
             detailLine: detail,
-            note: note
+            note: note,
+            caveat: snapshot.percent == nil ? nil : voltageEstimateCaveat
         )
     }
 }

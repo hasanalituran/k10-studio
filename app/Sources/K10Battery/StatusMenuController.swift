@@ -23,6 +23,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let onQuit: () -> Void
 
     private var context: MenuContext?
+    private var isMenuOpen = false
 
     init(
         onRefresh: @escaping () -> Void,
@@ -50,6 +51,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     func update(_ context: MenuContext) {
         self.context = context
+        updateStatusItem(context)
+        if isMenuOpen, let menu = item.menu {
+            rebuild(menu)
+        }
+    }
+
+    private func updateStatusItem(_ context: MenuContext) {
         let mode = context.displayMode
         guard mode.showsStatusItem else {
             item.isVisible = false
@@ -97,7 +105,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         // Kick a zero-drop live refresh so the battery is current while the menu is open.
         onMenuWillOpen()
+        isMenuOpen = true
         rebuild(menu)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isMenuOpen = false
     }
 
     private func rebuild(_ menu: NSMenu) {
@@ -109,6 +122,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         addDisabled(presentation.statusLine, to: menu)
         if let detail = presentation.detailLine { addDisabled(detail, to: menu) }
         if let note = presentation.note { addDisabled(note, to: menu) }
+        if let caveat = presentation.caveat { addDisabled(caveat, to: menu) }
         // Read-only auto-sleep state lives with the other status lines; the setting itself
         // is changed in Settings (no Auto-sleep submenu in the menu).
         addDisabled(autoSleep.statusLine, to: menu)

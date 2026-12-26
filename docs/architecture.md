@@ -30,15 +30,17 @@
 | `BatteryReportParser.swift` | Parse `GetReport(3)` bytes and input report 3; match the `B1 30 01` refresh ack. Rejects values outside 0–100. |
 | `RefreshStateMachine.swift` | All refresh/connection/freshness policy as a deterministic state machine returning `RefreshEffect`s. No I/O, no clock — every method takes `now: Date`. |
 | `IdleRefreshGate.swift` | Arms one idle refresh per idle period once system-wide HID idle reaches the threshold while the session is not away/locked. |
-| `BatteryPresentation.swift` | `BatterySnapshot` → `MenuPresentation` (title, icon, tint, dimming, status/detail/note lines, relative time). |
+| `CapabilityState.swift` | `LiveRefreshStatus` / `LiveReadFailureKind` capability and failure-kind states for the zero-drop live path. |
+| `BatteryPresentation.swift` | `BatterySnapshot` → `MenuPresentation` (title, icon, tint, dimming, status/detail/note/caveat lines, relative time, USB cable-mode and capability notes). |
 | `PowerSourceDetails.swift` | Accessory power-source dictionary (clamping, CFBooleans, stable identifier). |
+| `BatteryHistory.swift` | Accepted verified history, persisted charging-discontinuity timestamp, legacy sanitization, `dischargeSamples` for drain estimates, sparkline/drain helpers. |
 
 ### `K10Battery` (AppKit/IOKit shell)
 
 | File | Responsibility |
 |---|---|
 | `main.swift` | `NSApplication` accessory (no Dock icon) entry point. |
-| `AppDelegate.swift` | Owns the state machine, applies effects, persists last-known value, caches render state, drives the 1 s tick. |
+| `AppDelegate.swift` | Owns the state machine, applies effects, persists last-known value, caches render state, drives the 1 s tick; maps live/auto-sleep failures to capability states and tracks app-level USB cable-mode presence via `USBKeyboardMonitor`. |
 | `HIDBatteryReader.swift` | `IOHIDManager` matching VID `0x05AC` / PID `0x024F` / Bluetooth / product `Keychron K10`; input-report callbacks; background serial queue for `SetReport` and `GetReport`. |
 | `InputMonitoringController.swift` | Input Monitoring permission flow (request, open settings, poll until granted). |
 | `AwayDetector.swift` | Screen lock / display sleep / off-console detection (`CGSessionCopyCurrentDictionary`, `CGDisplayIsAsleep`); suppresses automatic refresh while away. |
@@ -70,6 +72,17 @@
   dimmed only until the connect read succeeds and are never published as current.
 - `verified` is true only while connected with a successful read in this connection;
   detach clears it.
+- `liveRefreshStatus` distinguishes `.unknown`, `.live`, `.unsupported(reason)` and
+  `.failed(reason)`; `lastReadWasLive` records whether the last verified value came from
+  the live path or a fallback report. The menu shows reading age, a voltage-estimate
+  caveat, and passive notes for fallback/unsupported/failed live reads. Unsupported or
+  failed auto-sleep reads show their own status instead of cached EEPROM state.
+- A reading more than 1 point above the last accepted sample is rejected as charging-
+  inflated; `BatteryHistory.discontinuityAt` is persisted and `BatteryDrain` ignores
+  samples before it. Legacy stored history is sanitized on decode with the same rule.
+- USB HFD presence while Bluetooth is disconnected is shown as an explicit “USB cable
+  mode — battery level unavailable” state; no battery percentage is fabricated and the
+  accessory power source is withdrawn after the detach grace.
 
 ## Refresh triggers
 
@@ -109,7 +122,9 @@ is why automatic refresh is gated on the keyboard being awake.
 
 - Published after a successful read in the current connection; updated on each read.
 - Kept through detaches of ≤10 s (so the refresh blip does not flicker the widget).
-- Withdrawn after 10 s still detached, on confirmed disconnect, and on quit.
+- Withdrawn after 10 s still detached, on confirmed disconnect/cable-mode, and on quit.
+- USB cable mode has no battery telemetry; the menu shows an explicit unavailable state
+  and no fabricated power-source entry is published.
 - `APP_STORE_BUILD` compiles the IOPS SPI out; the app then runs menu-bar-only.
 
 ## Permissions & privacy
@@ -154,7 +169,7 @@ is why automatic refresh is gated on the keyboard being awake.
 | `HFDProtocol.swift` | Packet builder: customisation on/off → start effect page → 5 effect-page packets → 3 empty → 9 colour blocks → selected page → end → start effect. |
 
 Lighting protocol details, effect table, layout quirks and hardware verification results:
-[`docs/lighting-studio.md`](docs/lighting-studio.md).
+[`docs/lighting-studio.md`](lighting-studio.md).
 
 ### `K10Battery` lighting shell
 
@@ -191,9 +206,11 @@ persistence and corrupt/legacy file fallback, result auto-dismiss), `LightingPre
 ## Feature modules (added 2026-12-24)
 
 `K10BatteryCore` (pure, tested): `LiveBattery` (zero-drop live % guards/payloads, see
-`docs/battery-monitor.md`), `BatteryAlertPolicy` (20%/10% alerts, +5% hysteresis,
-once per discharge), `BatteryHistory` + `BatterySparkline` + `BatteryDrain` (24 h window,
-30 min minimum span, positive drain only), `IdleRefreshGate` adaptive threshold
+`docs/battery-monitor.md`), `CapabilityState` (`LiveRefreshStatus`/`LiveReadFailureKind`),
+`BatteryAlertPolicy` (20%/10% alerts, +5% hysteresis, once per discharge),
+`BatteryHistory` + `BatterySparkline` + `BatteryDrain` (24 h window, 30 min minimum span,
+positive drain only, rejected charging-inflated upward jumps with persisted discontinuity),
+`IdleRefreshGate` adaptive threshold
 (2 min at ≤25%, else 5 min), `DisconnectNotificationPolicy` (opt-in, 60 s delay, once per
 episode), `AsleepPolicy` (connected + idle ≥ auto-sleep timeout), `MenuBarDisplayMode`
 (icon+percent / percent / icon / none), `AutoSleepSetting` (10/20/30 min, never) and
@@ -222,15 +239,20 @@ live-read failure/timeout → fallback: `.refreshCommand` sends the verified `B2
 `.none` returns quietly to idle (periodic / menu-open auto refresh; never `B2 30`). The
 legacy `awaitingAck → awaitingReconnect/pendingReconnect → awaitingRead → idle` path is
 unchanged as the fallback. Triggers: attach/connect, periodic auto every 60 s while
-connected, menu open, manual Refresh Now, and the legacy idle-gated trigger (which only
-matters when the live read fails). Manual Refresh Now and auto refresh are instant and
-drop-free when the live guards match, and connect shows the fresh live percentage
-immediately. The idle/awake/backoff hooks now protect only the `B2 30` fallback path. The
-verified connected menu state no longer shows an "Updated: …" line (values refresh every
-minute + on menu open); the unverified "Last known/Last seen" lines remain. The
-disconnected "Last seen" line uses `lastSeenAt` (last attach/detach/activity/read) rather
-than the battery-read time `updatedAt`, and is persisted as `lastSeen` in UserDefaults
-(migrating from `lastUpdated` on older installs).
+connected (shortened to 30 s when the last verified percent is ≤20%), menu open (the open
+menu rebuilds when the async live result updates the context), manual Refresh Now, and
+the legacy idle-gated trigger (which only matters when the live read fails). Manual
+Refresh Now and auto refresh are instant and drop-free when the live guards match, and
+connect shows the fresh live percentage immediately. The idle/awake/backoff hooks protect
+only the `B2 30` fallback path. Live capability/freshness shows `liveRefreshStatus`
+(`unknown`/`live`/`unsupported`/`failed`) and `lastReadWasLive`; entering a fallback read
+clears a prior `.live` status and fallback reads are marked non-live so they never look
+like live readings. The verified connected menu state shows `Updated: <relative age>` plus
+the voltage-estimate caveat and passive capability notes; the unverified "Last known/Last
+seen" lines remain. USB cable mode shows an explicit unavailable state. The disconnected
+"Last seen" line uses `lastSeenAt` (last attach/detach/activity/read) rather than the
+battery-read time `updatedAt`, and is persisted as `lastSeen` in UserDefaults (migrating
+from `lastUpdated` on older installs).
 
 ### Keep Awake operation states
 
@@ -258,3 +280,26 @@ while the operation runs.
   mode from the last read-only query) → `BatterySnapshot.isAsleep` → menu note.
 - `KeepAwakeController.readState` runs read-only on attach (0.8 s later) and on opening
   Settings; the toggle is confirmation-gated and disabled while disconnected/refreshing.
+
+## Release packaging and distribution
+
+- `scripts/package.sh` builds `app/build/K10 Studio.app`, copies it with an `/Applications`
+  symlink into a staging folder, creates `dist/K10-Studio-<version>.dmg` with `hdiutil`
+  (`UDZO`), signs the DMG, and writes `K10-Studio-<version>.dmg.sha256`.
+- Signing uses `SIGN_IDENTITY`: ad-hoc (`-`) or Apple Development locally by default;
+  `Developer ID Application…` adds hardened runtime + timestamp and, when
+  `NOTARY_APPLE_ID` / `NOTARY_TEAM_ID` / `NOTARY_PASSWORD` are present, runs
+  `notarytool submit --wait`, `stapler staple/validate`, and `spctl` assessment.
+- `REQUIRE_NOTARIZATION=1` / `--require-notarization` fails if notarization prerequisites
+  are missing; otherwise an ad-hoc/development DMG is produced with a warning.
+- `.github/workflows/ci.yml` is read-only: tests, app-store build/test, packages the ad-hoc
+  DMG and uploads `dist/*.dmg` + `dist/*.sha256` as artifacts.
+- `.github/workflows/release.yml` runs only on `v*` tags with `contents: write`. Its
+  signing secrets are all-or-nothing (`DEVELOPER_ID_P12_BASE64`,
+  `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_PASSWORD`):
+  none set → publish ad-hoc DMG with a visible “not notarized” release note; any set but
+  incomplete → fail before publishing; all set → import cert into a temporary keychain,
+  run notarization-required packaging, clean up the keychain, and publish the notarized
+  DMG + checksum.
+- Docs/screenshots live in `README.md` and `docs/images/` (`menu.png`, `settings.png`,
+  `lighting-studio.png`); `SECURITY.md` covers private vulnerability reporting.
