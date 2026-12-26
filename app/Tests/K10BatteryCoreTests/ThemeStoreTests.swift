@@ -91,20 +91,23 @@ final class ThemeStoreTests: XCTestCase {
     }
 
     func testWorstCaseLibraryAtThemeCapFitsAndReloads() throws {
+        let maxName = String(repeating: "\u{0001}", count: LightingTheme.maxNameLength)
+        let colors: [LightingColor] = (0..<144).map { index in
+            LightingColor(r: UInt8(index), g: UInt8(143 - index), b: UInt8((index * 7) & 0xFF))
+        }
+        let perKey = PerKeyConfig(colors: colors, brightness: 15)
+        let effect = BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 15, direction: 3)
+        let solid = SolidConfig(color: .white, brightness: 15)
         let worstCase = LightingTheme(
-            name: String(repeating: "\u{0001}", count: LightingTheme.maxNameLength),
+            name: maxName,
             activeMode: .effect,
-            solid: SolidConfig(color: .white, brightness: 15),
-            perKey: PerKeyConfig(
-                colors: (0..<144).map { index in
-                    LightingColor(r: UInt8(index), g: UInt8(143 - index), b: UInt8((index * 7) & 0xFF))
-                },
-                brightness: 15
-            ),
-            effect: BuiltInEffect(value: 0x13, color: .white, brightness: 15, speed: 15, direction: 3)
+            solid: solid,
+            perKey: perKey,
+            effect: effect
         )
+        let repeatedThemes = [LightingTheme](repeating: worstCase, count: ThemeLibrary.maxThemes)
         let library = ThemeLibrary(
-            themes: [LightingTheme](repeating: worstCase, count: ThemeLibrary.maxThemes),
+            themes: repeatedThemes,
             selectedID: worstCase.id
         )
         let store = ThemeStore(directory: directory)
