@@ -53,6 +53,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- App icon: charcoal macOS icon tile with a bold white “K10” wordmark where the 0 is a
+  battery outline with a green charge block and terminal nub (`AppIcon.icns`, 16–1024 px,
+  wired via `CFBundleIconFile`).
 - App-layer test target `K10BatteryTests` (depends on the `K10Battery` executable)
   covering `LightingStudioModel` through `LightingWriting` / `USBPresenceMonitoring`
   seams and fake writer/monitor: Apply gating on USB presence, one write at a time and
