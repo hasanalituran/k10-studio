@@ -75,9 +75,17 @@ test covers all 512 flag/percent/timestamp combinations.
 | Connected, read failed (last known) | connected, !verified, failure, 42% (5 min ago) | `42%` | `battery.50` | no | yes | `Keychron K10 — couldn't refresh` | `Last known: 42%, 5 min ago` | `Press Refresh Now to retry` |
 | Connected, verified, idle | connected, verified, 84% (2 min ago) | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | — |
 | Connected, verified, low | connected, verified, 10% (just now) | `10%` | `battery.0` | **yes** | no | `Keychron K10 — 10%` | `Updated: just now` | — |
-| Connected, verified, refreshing | connected, verified, refreshing | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | `Refreshing battery…` |
+| Connected, verified, refreshing | connected, verified, refreshing | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | — |
 | Connected, verified, refresh failed | connected, verified, failure | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | `Couldn't refresh — try Refresh Now` |
-| Refreshing + failure | refreshing wins over failure | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | `Refreshing battery…` |
+| Connected, verified, live unsupported | live status `.unsupported`, fallback value | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | `Fast live refresh unsupported on this firmware — Refresh Now uses fallback` |
+| Connected, verified, live failed | live status `.failed`, last reading retained | `84%` | `battery.75` | no | no | `Keychron K10 — 84%` | `Updated: 2 min ago` | `Live refresh failed — showing last reading` |
+| USB cable mode | USB HFD present, Bluetooth disconnected | `—` | `battery.0` | no | yes | `Keychron K10 — USB cable mode` | `Battery level unavailable over USB` | `Last known: 42%, 3 hr ago` (if history) |
+
+Every connected state with a known percent also shows the caveat
+`Voltage-based estimate — reads high while charging`. Urgent notes win: hard refresh
+failure (`Couldn't refresh — try Refresh Now`) and asleep (`Asleep — press a key to wake`)
+take priority over passive capability notes. Opening the menu triggers a live refresh and
+rebuilds the open menu when the async result updates the context.
 
 Icon thresholds: `battery.0` < 13%, `battery.25` 13–37%, `battery.50` 38–62%,
 `battery.75` 63–87%, `battery.100` ≥ 88%. Low tint (red) only when connected, verified
@@ -102,7 +110,8 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Studio**.
 | Session / display state | `CGSSessionScreenIsLocked`, `kCGSSessionOnConsoleKey`, `CGDisplayIsAsleep`, polled 1 s | Suppress automatic refresh while away; lock race → `notPermitted` → deferred | No — macOS denies `SetReport` while locked |
 | Menu item | Refresh Now | `requestRefresh(.manual)` — never blocked by backoff | Yes — user-initiated |
 | 1 s timer | Tick | Ack timeout 3 s, attach timeout 20 s, read retries 1 s, detach grace 10 s, failure backoff 120 s | No — timeouts only; never sends a refresh |
-| USB cable / charging | — | Not exposed in the HID descriptor; keyboard does not enumerate USB in Bluetooth mode | No hook available |
+| USB cable mode | `USBKeyboardMonitor` attach/removal of K10 USB HFD interface | Show explicit USB cable-mode unavailable state; auto-sleep marked unavailable; withdraw accessory source; no battery read | No battery telemetry |
+| USB charging in Bluetooth mode | — | Not exposed in HID; keyboard does not enumerate USB while on Bluetooth | No hook available |
 | Fn+B | — | No host-visible HID report | No hook available |
 | Bluetooth ACL link | Stays connected during auto-sleep (observed 30 min idle) | Not used; IOHID attach/detach is the usable signal | No disconnect event to hook |
 
@@ -142,6 +151,16 @@ Monitoring…** (only when permission missing), separator, **Quit K10 Studio**.
   restarting → reconnecting (≤45 s) → verifying → done | failed(reason). Readback failure
   stops before restart; post-restart mismatches only re-poll within the deadline; no
   automatic write retry.
+- **History integrity** (`BatteryHistory`): a verified reading >1 point above the last
+  accepted sample is rejected as charging-inflated; a persisted `discontinuityAt` records
+  the episode start and `dischargeSamples` excludes earlier history; legacy stored samples
+  are sanitized on decode. Sparkline uses accepted samples.
+- **Auto-sleep read status** (`AutoSleepReadStatus`): `.unknown`, `.verified`,
+  `.unsupported(reason)`, `.failed(reason)`, `.cableMode`. Settings only shows a cached
+  auto-sleep setting and enables changes when `.verified`; other states render explicit
+  status lines (`Auto-sleep unavailable in USB cable mode`,
+  `Auto-sleep unsupported on this keyboard firmware`,
+  `Couldn't read auto-sleep — reopen Settings to retry`).
 - **Menu bar display** (`MenuBarDisplayMode`): iconAndPercent | percentOnly | iconOnly |
   none. `none` hides the `NSStatusItem`; reopening the app (`applicationShouldHandleReopen`)
   opens Settings so the item can be restored.
