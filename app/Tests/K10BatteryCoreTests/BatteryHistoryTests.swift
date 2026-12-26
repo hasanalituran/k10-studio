@@ -24,8 +24,11 @@ final class BatteryHistoryTests: XCTestCase {
     func testRecordClampsPercent() {
         var history = BatteryHistory()
         history.record(percent: -3, at: t0)
-        history.record(percent: 140, at: t0.addingTimeInterval(1000))
-        XCTAssertEqual(history.samples.map(\.percent), [0, 100])
+        XCTAssertEqual(history.samples.map(\.percent), [0])
+
+        var high = BatteryHistory()
+        high.record(percent: 140, at: t0)
+        XCTAssertEqual(high.samples.map(\.percent), [100])
     }
 
     func testPruneByRetentionAndCount() {
@@ -37,7 +40,7 @@ final class BatteryHistoryTests: XCTestCase {
 
         var many = BatteryHistory()
         for i in 0..<(BatteryHistory.maxSamples + 20) {
-            many.record(percent: i % 101, at: t0.addingTimeInterval(Double(i) * 1000))
+            many.record(percent: 50, at: t0.addingTimeInterval(Double(i) * 1000))
         }
         XCTAssertEqual(many.samples.count, BatteryHistory.maxSamples)
     }
@@ -175,13 +178,64 @@ final class BatteryHistoryTests: XCTestCase {
     func testDecodingClampsPercentSortsAndCapsSamples() throws {
         let total = BatteryHistory.maxSamples + 50
         let samples = (0..<total).map { index in
-            "{\"date\":\(Double(total - index)),\"percent\":\(index == 0 ? 999 : -7)}"
+            "{\"date\":\(Double(total - index)),\"percent\":42}"
         }.joined(separator: ",")
         let history = try JSONDecoder().decode(BatteryHistory.self, from: Data("{\"samples\":[\(samples)]}".utf8))
         XCTAssertEqual(history.samples.count, BatteryHistory.maxSamples)
         XCTAssertEqual(history.samples.first?.date, Date(timeIntervalSinceReferenceDate: 51))
         XCTAssertEqual(history.samples.last?.date, Date(timeIntervalSinceReferenceDate: Double(total)))
-        XCTAssertEqual(history.samples.first?.percent, 0)
-        XCTAssertEqual(history.samples.last?.percent, 100)
+        XCTAssertEqual(history.samples.first?.percent, 42)
+        XCTAssertEqual(history.samples.last?.percent, 42)
+    }
+
+    func testHistoryDecodeClampsPercentBeforeSanitizing() throws {
+        let json = "{\"samples\":[{\"date\":0,\"percent\":999},{\"date\":1,\"percent\":-7}]}"
+        let history = try JSONDecoder().decode(BatteryHistory.self, from: Data(json.utf8))
+        XCTAssertEqual(history.samples.map(\.percent), [100, 0])
+    }
+
+    func testUpwardJumpOverOnePointIsIgnoredAndRecordsDiscontinuity() {
+        var history = BatteryHistory()
+        let jump = t0.addingTimeInterval(120)
+        history.record(percent: 68, at: t0)
+        history.record(percent: 69, at: t0.addingTimeInterval(60))
+        history.record(percent: 72, at: jump)
+        XCTAssertEqual(history.samples.map(\.percent), [68, 69])
+        XCTAssertEqual(history.discontinuityAt, jump)
+    }
+
+    func testDischargeSamplesStartAfterDiscontinuity() {
+        var history = BatteryHistory()
+        history.record(percent: 80, at: t0)
+        history.record(percent: 100, at: t0.addingTimeInterval(60))
+        history.record(percent: 79, at: t0.addingTimeInterval(7200))
+        let discharge = history.dischargeSamples(now: t0.addingTimeInterval(7200), window: 86400)
+        XCTAssertEqual(discharge.map(\.percent), [79])
+    }
+
+    func testLegacyChargingHistoryIsSanitizedOnDecode() throws {
+        let json = "{\"samples\":[{\"date\":0,\"percent\":68},{\"date\":120,\"percent\":100},{\"date\":180,\"percent\":100}]}"
+        let history = try JSONDecoder().decode(BatteryHistory.self, from: Data(json.utf8))
+        XCTAssertEqual(history.samples.map(\.percent), [68])
+        XCTAssertEqual(history.discontinuityAt, Date(timeIntervalSinceReferenceDate: 120))
+    }
+
+    func testDiscontinuitySurvivesCodableRoundTrip() throws {
+        var history = BatteryHistory()
+        let jump = t0.addingTimeInterval(60)
+        history.record(percent: 68, at: t0)
+        history.record(percent: 100, at: jump)
+        let restored = try JSONDecoder().decode(BatteryHistory.self, from: JSONEncoder().encode(history))
+        XCTAssertEqual(restored, history)
+        XCTAssertEqual(restored.discontinuityAt, jump)
+    }
+
+    func testSameValueDoesNotMergeAcrossDiscontinuity() {
+        var history = BatteryHistory()
+        history.record(percent: 68, at: t0)
+        history.record(percent: 100, at: t0.addingTimeInterval(60))
+        history.record(percent: 68, at: t0.addingTimeInterval(120))
+        XCTAssertEqual(history.samples.map(\.date), [t0, t0.addingTimeInterval(120)])
+        XCTAssertEqual(history.discontinuityAt, t0.addingTimeInterval(60))
     }
 }

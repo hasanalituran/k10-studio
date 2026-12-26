@@ -28,38 +28,58 @@ public struct BatteryHistorySample: Equatable, Codable {
 /// estimate. Bounded in count and age so it stays small in UserDefaults.
 public struct BatteryHistory: Equatable, Codable {
     public private(set) var samples: [BatteryHistorySample]
+    /// Start of the most recent discontinuity where an upward gauge jump was rejected as
+    /// charging-inflated. Drain estimates use only samples at/after this time.
+    public private(set) var discontinuityAt: Date?
 
     public static let maxSamples = 500
     public static let retention: TimeInterval = 14 * 24 * 3600
     /// Consecutive readings with the same percent closer than this are merged into one sample
     /// (the sample date moves to the latest reading) so the curve reflects value changes.
     public static let sameValueMergeWindow: TimeInterval = 300
+    /// Normal voltage-gauge jitter is ±1 point; larger upward jumps are treated as
+    /// charging-inflated readings rather than discharge history.
+    public static let jitterTolerance = 1
 
-    public init(samples: [BatteryHistorySample] = []) {
+    public init(samples: [BatteryHistorySample] = [], discontinuityAt: Date? = nil) {
         self.samples = samples.sorted { $0.date < $1.date }
-        prune(now: self.samples.last?.date ?? Date(timeIntervalSince1970: 0))
+        self.discontinuityAt = discontinuityAt
+        sanitize()
     }
 
     private enum CodingKeys: String, CodingKey {
         case samples
+        case discontinuityAt
     }
 
     /// Persisted history is sanitised on decode: percents clamped to 0…100, samples
-    /// sorted by date and capped/pruned by the normal initialiser.
+    /// sorted by date, charging-inflated upward jumps dropped, and capped/pruned.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let raw = try container.decode([BatteryHistorySample].self, forKey: .samples)
-        let sanitized = raw.map { BatteryHistorySample(date: $0.date, percent: $0.percent) }
-        self.init(samples: sanitized)
+        let discontinuity = try container.decodeIfPresent(Date.self, forKey: .discontinuityAt)
+        self.init(samples: raw, discontinuityAt: discontinuity)
     }
 
     public mutating func record(percent: Int, at date: Date) {
         let value = min(100, max(0, percent))
-        if let last = samples.last,
-           last.percent == value,
-           date >= last.date,
-           date.timeIntervalSince(last.date) < Self.sameValueMergeWindow {
-            samples[samples.count - 1].date = date
+        if let last = samples.last {
+            if value > last.percent + Self.jitterTolerance {
+                if discontinuityAt == nil || last.date >= discontinuityAt! {
+                    discontinuityAt = date
+                }
+                prune(now: date)
+                return
+            }
+            let mergeAllowed = discontinuityAt == nil || last.date >= discontinuityAt!
+            if last.percent == value,
+               date >= last.date,
+               date.timeIntervalSince(last.date) < Self.sameValueMergeWindow,
+               mergeAllowed {
+                samples[samples.count - 1].date = date
+            } else {
+                samples.append(BatteryHistorySample(date: date, percent: value))
+            }
         } else {
             samples.append(BatteryHistorySample(date: date, percent: value))
         }
@@ -77,6 +97,30 @@ public struct BatteryHistory: Equatable, Codable {
     public func recent(now: Date, window: TimeInterval) -> [BatteryHistorySample] {
         let start = now.addingTimeInterval(-window)
         return samples.filter { $0.date >= start && $0.date <= now }
+    }
+
+    /// Samples safe to use for discharge-rate calculations: recent samples after the
+    /// most recent rejected charging-inflated jump.
+    public func dischargeSamples(now: Date, window: TimeInterval) -> [BatteryHistorySample] {
+        let recent = recent(now: now, window: window)
+        guard let discontinuityAt else { return recent }
+        return recent.filter { $0.date >= discontinuityAt }
+    }
+
+    private mutating func sanitize() {
+        let sorted = samples.sorted { $0.date < $1.date }
+        var accepted: [BatteryHistorySample] = []
+        for sample in sorted {
+            if let last = accepted.last, sample.percent > last.percent + Self.jitterTolerance {
+                if discontinuityAt == nil || last.date >= discontinuityAt! {
+                    discontinuityAt = sample.date
+                }
+                continue
+            }
+            accepted.append(sample)
+        }
+        samples = accepted
+        prune(now: accepted.last?.date ?? Date(timeIntervalSince1970: 0))
     }
 
     public var isEmpty: Bool { samples.isEmpty }
