@@ -56,6 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private var loginEnabled = LoginItem.isEnabled
     private var lastRendered: StatusMenuController.MenuContext?
     private var activityThrottle = ActivityPersistThrottle()
+    private let cableMonitor = USBKeyboardMonitor()
+    private var usbCablePresent = false
 
     override init() {
         state = RefreshStateMachine(now: Date())
@@ -106,6 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         )
         lightingModel.start()
         reader.delegate = self
+        cableMonitor.onChange = { [weak self] present in
+            guard let self else { return }
+            self.usbCablePresent = present
+            self.render()
+        }
+        cableMonitor.start()
 
         notifier.configure()
         notifier.onRefreshNow = { [weak self] in self?.refreshNow() }
@@ -181,14 +189,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         maybeAutoLiveRefresh(at: now)
     }
 
-    /// Periodic zero-drop live refresh (every 60 s while connected). Never sends B2 30, so it
+    /// Periodic zero-drop live refresh (60 s normally, 30 s at ≤20%). Never sends B2 30, so it
     /// is safe during active use and does not need the idle/awake gating used by the legacy
     /// fallback path.
     private func maybeAutoLiveRefresh(at now: Date) {
         guard state.connected, case .idle = state.phase else { return }
         guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
         guard !AwayDetector.isAwayFromMac() else { return }
-        if let last = lastAutoRefreshAt, now.timeIntervalSince(last) < AppConfig.autoRefreshInterval { return }
+        let interval = RefreshConfig.liveRefreshInterval(for: state.percent)
+        if let last = lastAutoRefreshAt, now.timeIntervalSince(last) < interval { return }
         lastAutoRefreshAt = now
         apply(state.requestRefresh(.auto, at: now))
     }
@@ -255,10 +264,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
                     self.persistLastKnown()
                 }
             case .failure(let failure):
-                self.log.info("live battery unavailable (\(failure.message, privacy: .public)); falling back")
-                self.apply(self.state.liveReadFailed(at: Date()))
+                let (kind, reason) = Self.liveFailureClassification(failure)
+                self.log.info("live battery unavailable (\(reason, privacy: .public)); falling back")
+                self.apply(self.state.liveReadFailed(at: Date(), kind: kind, reason: reason))
             }
         }
+    }
+
+    static func liveFailureClassification(
+        _ failure: BatteryLiveReader.Failure
+    ) -> (LiveReadFailureKind, String) {
+        let kind: LiveReadFailureKind
+        switch failure {
+        case .guardRejected, .versionQueryFailed, .unsupportedDevice, .ambiguousDevice:
+            kind = .unsupported
+        case .deviceUnavailable, .readFailed, .busy:
+            kind = .temporary
+        }
+        return (kind, failure.message)
     }
 
     // MARK: - Persistence
@@ -522,11 +545,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
 
     // MARK: - Rendering
 
-    private func makeHistoryViewState(now: Date) -> HistoryViewState {
+    static func makeHistoryViewState(history: BatteryHistory, now: Date) -> HistoryViewState {
         let recent = history.recent(now: now, window: BatteryDrain.window)
         let points = recent.count >= 2 ? BatterySparkline.points(values: recent.map(\.percent)) : []
-        let summary = BatteryDrain.estimate(samples: history.samples, now: now).map(BatteryDrain.summary(for:))
+        let discharge = history.dischargeSamples(now: now, window: BatteryDrain.window)
+        let summary = BatteryDrain.estimate(samples: discharge, now: now).map(BatteryDrain.summary(for:))
         return HistoryViewState(points: points, summary: summary, sampleCount: recent.count)
+    }
+
+    private func makeHistoryViewState(now: Date) -> HistoryViewState {
+        Self.makeHistoryViewState(history: history, now: now)
     }
 
     private func render() {
@@ -542,8 +570,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
         )
         var displaySnapshot = snapshot
         displaySnapshot.isAsleep = sleepState.isAsleep
+        displaySnapshot.isUSBCableMode = usbCablePresent && !snapshot.connected
         let presentation = BatteryPresentation.menu(displaySnapshot, now: now)
-        let tooltipParts = ["Keychron K10 — \(presentation.title)", presentation.detailLine, presentation.note]
+        let tooltipParts = ["Keychron K10 — \(presentation.title)", presentation.detailLine, presentation.note, presentation.caveat]
         let autoSleepView = effectiveAutoSleepState()
         let context = StatusMenuController.MenuContext(
             presentation: presentation,
