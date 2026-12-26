@@ -22,7 +22,7 @@ submitted yet and the current developer build is not App Store compliant. Known 
 
 ## Distribution
 
-- The public open-source distribution uses a versioned DMG + SHA-256 checksum attached to
+- The public source-available distribution uses a versioned DMG + SHA-256 checksum attached to
   GitHub Releases. It is currently ad-hoc signed (Apple Development locally / ad-hoc in CI)
   because a paid Apple Developer account is not configured yet; users must approve the
   first launch via Gatekeeper (right-click Open or System Settings → Privacy & Security →

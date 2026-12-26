@@ -72,6 +72,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Project license changed from MIT to the **MIT + No Capture License (MITNC-1.1)** with
+  Copyright © 2026 Hasan TURAN; README/docs now describe the project as source-available
+  rather than OSI open source.
 - Periodic zero-drop live refresh shortens from 60 s to 30 s when the last verified battery
   level is at or below 20% (never uses the `B2 30` fallback on periodic polls). Live-read
   failures now carry capability status (`unsupported` vs temporary failure) and fallback

@@ -9,8 +9,11 @@ keyboard's battery in the menu bar and in **Control Center → Batteries / the s
 widget**, plus a **Lighting Studio** for designing and pushing lighting themes over USB cable
 mode.
 
-No firmware changes, no network code, and no keystrokes read or stored. Open source under the
-[MIT License](LICENSE).
+No firmware changes, no network code, and no keystrokes read or stored.
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
+Source-available under the [MIT + No Capture License (MITNC-1.1)](LICENSE) — MIT-style
+permissive terms with an AI-capture exclusion; not OSI open source.
 
 ## Features
 
@@ -139,4 +142,8 @@ Build from source: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT License](LICENSE) © 2026 Hasan TURAN
+[MIT + No Capture License (MITNC-1.1)](LICENSE) © 2026 Hasan TURAN
+
+MIT-style permissive terms for everyone except the excluded AI-capture parties defined in
+the license. Not OSI open source; see [the upstream MITNC license](https://github.com/the-shop/mitnc)
+for details.
