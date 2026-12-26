@@ -541,6 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
     private func autoSleepSelected(_ setting: AutoSleepSetting) {
         guard !keepAwake.isBusy, !keepAwakePromptOpen else { return }
         guard state.connected, case .idle = state.phase else { return }
+        guard keepAwakeReadStatus == .verified else { render(); return }
         if currentAutoSleepSetting() == setting {
             render()
             return
@@ -630,8 +631,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, HIDBatteryReaderDelega
             lastActivityAt: state.lastActivityAt,
             lastAttachAt: state.lastAttachAt,
             now: now,
-            autoSleepEnabled: keepAwakeAutoSleep,
-            timerMode: keepAwakeTimerMode
+            autoSleepEnabled: keepAwakeReadStatus == .verified ? keepAwakeAutoSleep : nil,
+            timerMode: keepAwakeReadStatus == .verified ? keepAwakeTimerMode : nil
         )
         let displaySnapshot = Self.displaySnapshot(
             snapshot,

@@ -60,7 +60,7 @@ struct SettingsView: View {
                     StudioSettingsRow(title: "Auto-sleep") {
                         StudioMenuPicker(
                             options: AutoSleepSetting.allCases.map { ($0, $0.title) },
-                            value: store.autoSleep.setting ?? .tenMinutes,
+                            value: store.autoSleep.setting,
                             label: "Auto-sleep"
                         ) { value in
                             store.onSelectAutoSleep?(value)
@@ -239,14 +239,15 @@ private struct StudioAutoSleepStatusRow: View {
 /// Compact menu-style picker styled like the Studio controls.
 struct StudioMenuPicker<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
-    let value: Value
+    let value: Value?
     var label: String? = nil
     let onChange: (Value) -> Void
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
     private var selectedTitle: String {
-        options.first(where: { $0.value == value })?.title ?? ""
+        guard let value else { return "—" }
+        return options.first(where: { $0.value == value })?.title ?? "—"
     }
 
     var body: some View {
@@ -255,7 +256,7 @@ struct StudioMenuPicker<Value: Hashable>: View {
                 Button {
                     onChange(option.value)
                 } label: {
-                    if option.value == value {
+                    if let value, option.value == value {
                         Label(option.title, systemImage: "checkmark")
                     } else {
                         Text(option.title)

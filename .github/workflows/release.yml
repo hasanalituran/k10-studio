@@ -51,7 +51,11 @@ jobs:
 
           notarized=false
           keychain_path=""
+          cert_path=""
           cleanup() {
+            if [[ -n "$cert_path" ]]; then
+              rm -f "$cert_path" || true
+            fi
             if [[ -n "$keychain_path" ]]; then
               security list-keychains -d user -s login.keychain-db || true
               security delete-keychain "$keychain_path" || true

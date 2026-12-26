@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Review minor cleanup: auto-sleep picker shows a neutral `—` placeholder while
+  unverified, Keep Awake/asleep policy inputs and selection use verified read state only,
+  the release workflow removes a temporary `.p12` on failure, and the settings window
+  test fixture uses verified auto-sleep state. README Gatekeeper wording clarified.
 - Charging-inflated battery history: verified readings more than 1 percentage point above
   the last accepted sample are rejected as charging spikes, a persisted discontinuity is
   recorded, `BatteryDrain` ignores pre-discontinuity samples, and legacy history (including
