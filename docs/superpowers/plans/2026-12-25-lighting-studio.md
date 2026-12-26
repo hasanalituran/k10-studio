@@ -18,7 +18,7 @@
 - Keep bundle id `dev.hasanalituran.k10battery`, app name `K10 Battery` and install path `/Applications/K10 Battery.app` (TCC/Input Monitoring preserved). No time-based scheduling in this plan.
 - Themes persist at `~/Library/Application Support/K10Battery/themes.json`. No firmware flashing; lighting packets only (no battery/sleep writes).
 - Defaults copied from OpenRGB: brightness `0x00…0x0F` (default max `0x0F`), speed `0x00…0x0F` (default `0x00`), direction `0x00…0x03`, effect check bytes `0xAA 0x55` at page offsets 14/15.
-- Commits are local + `git push origin main` (private repo `hasanalituran/k10-battery`); `research/` stays untracked.
+- Commits are local + `git push origin main` (private repo `hasanalituran/k10-studio`); `research/` stays untracked.
 
 ## Review Focus
 

@@ -75,7 +75,7 @@ permissive terms with an AI-capture exclusion; not OSI open source.
 ## Install
 
 Download `K10-Studio-<version>.dmg` from
-[GitHub Releases](https://github.com/hasanalituran/k10-battery/releases/latest).
+[GitHub Releases](https://github.com/hasanalituran/k10-studio/releases/latest).
 
 1. Verify the checksum:
    ```sh
