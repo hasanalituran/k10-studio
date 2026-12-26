@@ -184,12 +184,16 @@ exist.
     incomplete, emit a clear warning and still produce the ad-hoc DMG by
     default; `REQUIRE_NOTARIZATION=1` / `--require-notarization` makes
     `package.sh` fail instead.
-- CI/releases:
-  - update `ci.yml` to package and upload the DMG + checksum artifact;
-  - add a tag-triggered (`v*`) GitHub Release workflow that runs tests, packages
-    with secrets if present (temporary keychain for Developer ID `.p12`,
-    notarization credentials), and attaches the DMG + `.sha256` and a short
-    Gatekeeper note when unnotarized;
+- CI/releases — **two separate workflows**:
+  - `ci.yml` (push/PR): tests, app-store build, package ad-hoc DMG +
+    checksum, upload them as a workflow artifact. Read-only permissions, no
+    release secrets, never publishes a release.
+  - `release.yml` (CD/publish, tag `v*` only): runs tests and packages the DMG
+    with signing secrets if configured, then publishes the GitHub Release with
+    the DMG + `.sha256` and release notes. `contents: write` is scoped to this
+    workflow only; never prints secrets.
+  - Both workflows call the same `scripts/package.sh`; only `release.yml` has
+    publish permissions and signing secrets.
   - **Builder-check call — notarization gate:** secret presence is all-or-nothing
     in the release workflow. If none of the Developer ID/notarization secrets are
     set, the workflow publishes the ad-hoc DMG with a visible “not notarized”
