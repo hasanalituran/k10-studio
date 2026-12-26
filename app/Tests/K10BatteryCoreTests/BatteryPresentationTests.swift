@@ -11,7 +11,8 @@ final class BatteryPresentationTests: XCTestCase {
         updatedAt: Date? = nil,
         verified: Bool = true,
         isRefreshing: Bool = false,
-        failure: Bool = false
+        failure: Bool = false,
+        lastSeenAt: Date? = nil
     ) -> BatterySnapshot {
         BatterySnapshot(
             permissionGranted: permissionGranted,
@@ -20,7 +21,8 @@ final class BatteryPresentationTests: XCTestCase {
             updatedAt: updatedAt,
             verified: verified,
             isRefreshing: isRefreshing,
-            failure: failure
+            failure: failure,
+            lastSeenAt: lastSeenAt
         )
     }
 
@@ -123,5 +125,57 @@ final class BatteryPresentationTests: XCTestCase {
         XCTAssertEqual(p.statusLine, "Keychron K10 — not connected")
         XCTAssertEqual(p.detailLine, "Last seen: 42%, 3 hr ago")
         XCTAssertNil(p.note)
+    }
+
+    func testDisconnectedUsesLastSeenConnectionTimeWhenAvailable() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: 100,
+                updatedAt: now.addingTimeInterval(-10800),
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-900)
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.statusLine, "Keychron K10 — not connected")
+        XCTAssertEqual(p.detailLine, "Last seen: 100%, 15 min ago")
+    }
+
+    func testDisconnectedShowsLastSeenTimeEvenWithoutKnownPercent() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: nil,
+                updatedAt: nil,
+                verified: false,
+                lastSeenAt: now.addingTimeInterval(-900)
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.title, "—")
+        XCTAssertEqual(p.statusLine, "Keychron K10 — not connected")
+        XCTAssertEqual(p.detailLine, "Last seen: 15 min ago")
+    }
+
+    func testDisconnectedWithoutPercentFallsBackToUpdatedAt() {
+        let p = BatteryPresentation.menu(
+            snapshot(
+                connected: false,
+                percent: nil,
+                updatedAt: now.addingTimeInterval(-900),
+                verified: false
+            ),
+            now: now
+        )
+        XCTAssertEqual(p.detailLine, "Last seen: 15 min ago")
+    }
+
+    func testDisconnectedWithNoLastSeenHasNoDetail() {
+        let p = BatteryPresentation.menu(
+            snapshot(connected: false, percent: nil, updatedAt: nil, verified: false),
+            now: now
+        )
+        XCTAssertNil(p.detailLine)
     }
 }

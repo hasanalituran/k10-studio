@@ -110,7 +110,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         if let detail = presentation.detailLine { addDisabled(detail, to: menu) }
         if let note = presentation.note { addDisabled(note, to: menu) }
         // Read-only auto-sleep state lives with the other status lines; the setting itself
-        // is changed in Settings… (no Auto-sleep submenu in the menu).
+        // is changed in Settings (no Auto-sleep submenu in the menu).
         addDisabled(autoSleep.statusLine, to: menu)
 
         var historyGraph: HistoryGraphView?
@@ -136,7 +136,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         let lightingStudio = NSMenuItem(
-            title: "Lighting Studio…",
+            title: "Lighting Studio",
             action: #selector(openLightingStudio),
             keyEquivalent: "l"
         )
@@ -144,7 +144,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(lightingStudio)
 
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Settings", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
 

@@ -21,6 +21,8 @@ enum AppConfig {
     enum DefaultsKey {
         static let lastPercent = "lastPercent"
         static let lastUpdated = "lastUpdated"
+        static let lastSeen = "lastSeen"
+        static let appearance = "appearance"
         static let lowBatteryNotifications = "lowBatteryNotificationsEnabled"
         static let disconnectNotifications = "disconnectNotificationsEnabled"
         static let menuBarDisplayMode = "menuBarDisplayMode"

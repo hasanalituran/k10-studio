@@ -8,7 +8,7 @@ jobs:
   test:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
@@ -16,11 +16,18 @@ jobs:
         run: swift --version
       - name: Test
         run: swift test --package-path app
-      - name: Build
+      - name: Test (app-store flags)
+        run: swift test --package-path app -Xswiftc -DAPP_STORE_BUILD
+      - name: Build (app store)
         run: ./app/build.sh --app-store
         env:
           SIGN_IDENTITY: "-"
       - name: Package
-        run: ./app/build.sh && ./scripts/package.sh
+        run: ./scripts/package.sh
         env:
           SIGN_IDENTITY: "-"
+      - name: Upload package
+        uses: actions/upload-artifact@v5
+        with:
+          name: K10-Studio-package
+          path: dist/*.zip

@@ -147,7 +147,7 @@ is why automatic refresh is gated on the keyboard being awake.
 |---|---|
 | `LightingColor.swift` | RGB colour value with hex parsing/formatting (named `LightingColor` to avoid colliding with the system `RGBColor`); JSON form is a single `"RRGGBB"` hex string. |
 | `EffectCatalog.swift` | HFD mode table — Static, 18 built-in effects (`0x01…0x13`) and Off (`0x80`) — with capability flags (colour, brightness, speed, direction). |
-| `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; key 62 has no LED, key 83 = slot 115. |
+| `K10Layout.swift` | K10 6 × 22 key matrix, 104 key definitions (legend + LED slot), grid ↔ key lookup; physical ANSI `keyFrames` (22.75 × 6 key units) and hit-testing `keyIndex(atUnitX:unitY:)`; key 62 has no LED, key 83 = slot 115. |
 | `LightingTheme.swift` | `LightingTheme` (keeps solid + per-key + effect configs and `activeMode`), `SolidConfig`, `PerKeyConfig` (normalises to 144 slots; v2 JSON packs colours as first-seen palette ≤ 144 entries + run-length `index:count` tokens ≤ 2,048 chars covering exactly 144 slots), `BuiltInEffect`, `ThemeLibrary` + starter themes (requires `"format": 2`; ≤ 150 themes on decode and encode; theme names ≤ 200 chars; older files rejected). Decode/encode clamp brightness/speed/direction (any integer input) and normalise unknown effect values to Off. |
 | `ThemeStore.swift` | JSON load/save of the theme library (atomic write, pretty-printed v2, starters on missing/corrupt/legacy/oversized file; reads at most 1 MiB via `FileHandle`; `save` refuses > 150 themes or > 1 MiB). |
 | `ThemeGenerators.swift` | Per-key helpers: fill, horizontal/vertical gradient, deterministic randomise, paint key, brightness/speed/direction clamping. |
@@ -164,21 +164,29 @@ Lighting protocol details, effect table, layout quirks and hardware verification
 | `USBKeyboardMonitor.swift` | `IOHIDManager` attach/removal callbacks publishing whether the USB HFD interface is present (`usbReady`). |
 | `LightingWriter.swift` | One write at a time; snapshots `HFDProtocol.packets(for:)`, sends on a private queue, reports result on main. |
 | `LightingSeams.swift` | `LightingWriting` / `USBPresenceMonitoring` protocols; `LightingWriter` and `USBKeyboardMonitor` conform so `LightingStudioModel` can be driven by fakes in tests. |
-| `LightingStudioModel.swift` | Owns the theme library, selection, editing state (brush, palette, gradient, erase), USB presence, apply state and last result; auto-saves every edit. |
-| `LightingStudioView.swift` | SwiftUI studio: sidebar, mode picker, Solid/Per-key/Effect editors, `KeyboardMapView` paint grid, bottom apply bar. |
-| `LightingStudioWindowController.swift` | Single window "K10 Lighting Studio" hosting the SwiftUI view. |
+| `LightingStudioModel.swift` | Owns the theme library, selection, editing state (brush, palette, gradient, erase), USB presence, apply state and last result (auto-dismissed after 2.5 s success / 5 s error, cleared on edit/selection/new apply); auto-saves every edit. |
+| `LightingPreview.swift` | Pure per-key colour sampler for Solid (brightness-scaled) and every EffectCatalog value at a given time (`solidColors`, `effectColors`); drives the animated stage and mini previews. |
+| `LightingStudioView.swift` | Spotlight Stage shell: theme rail with `MiniThemePreview` cards, editable title + mode tabs, live stage, bottom USB/Apply bar, delete alert. |
+| `LightingKeyboardStage.swift` | Physical keycap `KeyboardCanvas` (`TimelineView` animated for Solid/Effect), interactive `PerKeyKeyboardView` (drag paint, hover, eraser) and `MiniThemePreview`. |
+| `LightingStudioInspector.swift` | Context inspector for Solid / Per-key / Effect controls (colour wells, hex fields, swatches, level-meter sliders, effect list, per-key tools, gradients). |
+| `StudioTheme.swift` | Shared semantic light/dark tokens (dynamic `NSColor` providers), colour bridging, level-meter `StudioSlider`, segmented control, swatch, inspector group, toggle and button styles. |
+| `AppAppearance.swift` | User-selectable appearance (System / Light / Dark, default Dark), UserDefaults key `appearance`, `NSAppearance` mapping. |
+| `LightingStudioWindowController.swift` | Single window "K10 Studio — Lighting Studio" (1280 × 800, min 1140 × 700) hosting the SwiftUI view; follows the app appearance and releases itself on close. |
 | `HFDProbe.swift` | CLI diagnostics (`--hfd-probe`, `--hfd-yellow`, `--hfd-effect`, `--hfd-test-key`), logged to `/tmp/k10-hfd-probe.log`. |
-| `StatusMenuController.swift` / `AppDelegate.swift` | **Lighting Studio…** (⌘L) menu item and window wiring; battery logic unchanged (cable mode shows the Bluetooth reader disconnected, as before). |
+| `StatusMenuController.swift` / `AppDelegate.swift` | **Lighting Studio** (⌘L) menu item and window wiring; battery logic unchanged (cable mode shows the Bluetooth reader disconnected, as before). |
 
 The USB lighting path never touches the Bluetooth keyboard device; writes only occur on
 the USB HFD interface when the user presses Apply. `USBKeyboardMonitor` and
 `LightingWriter` are independent of the battery reader and Keep Awake controllers.
 
-Tests: `app/Tests/K10BatteryCoreTests` covers the pure core; `app/Tests/K10BatteryTests`
-depends on the `K10Battery` executable and covers `LightingStudioModel` (Apply gating on
-USB presence, one write at a time, failure/retry, theme add/duplicate/select/delete,
-mode switching keeps all configs, per-key editing, persistence and corrupt/legacy file
-fallback) using `FakeLightingWriter` / `FakeUSBMonitor` — no USB/IOKit access.
+Tests: `app/Tests/K10BatteryCoreTests` covers the pure core (including the physical K10
+key frames, bounds/overlap/hit-testing and last-seen state-machine tracking);
+`app/Tests/K10BatteryTests` depends on the `K10Battery` executable and covers
+`LightingStudioModel` (Apply gating on USB presence, one write at a time, failure/retry,
+theme add/duplicate/select/delete, mode switching keeps all configs, per-key editing,
+persistence and corrupt/legacy file fallback, result auto-dismiss), `LightingPreview`
+(all effects, Solid scaling, direction/speed) and last-seen persistence seeding, using
+`FakeLightingWriter` / `FakeUSBMonitor` — no USB/IOKit access.
 
 ## Feature modules (added 2026-12-24)
 
@@ -198,9 +206,10 @@ notifications, `Refresh Now` action, foreground banners, Focus respected via def
 interruption level), `KeepAwakeController` (separate `IOHIDManager`, main-thread
 non-blocking steps: connect → version query → guard reads → planned 1–2 byte EEPROM writes
 → readback → restart → reconnect verification), `SettingsWindowController`/
-`SettingsStore`/`SettingsView` (SwiftUI form), and `StatusMenuController` (display modes
-including hidden/None, sparkline menu item, auto-sleep status line in the top status
-block; the Auto-sleep setting itself lives in Settings…). Reopening the app
+`SettingsStore`/`SettingsView` (Studio-styled settings window: Notifications, Menu Bar,
+Keyboard, Appearance System/Light/Dark) and `AppAppearance`, and `StatusMenuController`
+(display modes including hidden/None, sparkline menu item, auto-sleep status line in the
+top status block; the Auto-sleep setting itself lives in Settings). Reopening the app
 (`applicationShouldHandleReopen`) opens Settings, which is the way back when the menu
 bar item is hidden; Settings has an explicit Done button (Return) that closes the window
 and reopens the main menu (Esc closes it too).
@@ -218,7 +227,10 @@ matters when the live read fails). Manual Refresh Now and auto refresh are insta
 drop-free when the live guards match, and connect shows the fresh live percentage
 immediately. The idle/awake/backoff hooks now protect only the `B2 30` fallback path. The
 verified connected menu state no longer shows an "Updated: …" line (values refresh every
-minute + on menu open); the unverified "Last known/Last seen" lines remain.
+minute + on menu open); the unverified "Last known/Last seen" lines remain. The
+disconnected "Last seen" line uses `lastSeenAt` (last attach/detach/activity/read) rather
+than the battery-read time `updatedAt`, and is persisted as `lastSeen` in UserDefaults
+(migrating from `lastUpdated` on older installs).
 
 ### Keep Awake operation states
 

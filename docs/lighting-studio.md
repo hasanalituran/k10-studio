@@ -11,30 +11,43 @@ No firmware is flashed or patched; lighting writes are ordinary HFD lighting com
 
 ## Using the studio
 
-Open the menu bar item → **Lighting Studio…** (⌘L in the menu). The window has:
+Open the menu bar item → **Lighting Studio** (⌘L in the menu). The window is a charcoal
+dark three-pane workspace:
 
-- **Themes sidebar:** the saved theme library with a colour swatch per theme; **New**,
-  **Duplicate**, **Delete** (at least one theme is kept). Starter themes are seeded on
-  first run: Yellow, Warm White, Ocean (Horizontal gradient), Sunset (Breathing), Off.
-- **Mode picker:** **Solid**, **Per-key**, **Effect**. A theme keeps all three
-  configurations plus its active mode: switching modes never discards the other
-  configurations, and Apply pushes only the active mode.
+- **Themes sidebar:** the saved theme library with a live mini-keyboard preview per
+  theme (solid colour, effect snapshot or per-key colours); **New**, **Duplicate**,
+  **Delete** (at least one theme is kept). Starter themes are seeded on first run:
+  Yellow, Warm White, Ocean (Horizontal gradient), Sunset (Breathing), Off.
+- **Header / mode picker:** editable theme name, **Solid**, **Per-key**, **Effect**.
+  A theme keeps all three configurations plus its active mode: switching modes never
+  discards the other configurations, and Apply pushes only the active mode.
+- **Live stage:** the physical K10 ANSI keyboard layout (22.75 × 6 key units, 104 key
+  frames — F-row groups, 2u Backspace, 1.5u Tab and `\`, 1.75u Caps, 2.25u Enter,
+  2.25u/2.75u Shifts, 6.25u Space, nav cluster and numpad). Solid lights every key in
+  the chosen colour; Effect animates a live illustrative preview of every HFD mode
+  (breathing, sparkles, rain, spectrum, waves, ripples, etc.) driven by brightness,
+  speed and direction; Per-key is directly paintable on the physical keycaps.
 - **Solid:** colour well + hex field (`RRGGBB`) + brightness 0–15 → HFD Static mode
   (`0x01`).
-- **Per-key:** a to-scale K10 keyboard map (6 × 22 grid, 104 keys). Click or drag to
-  paint with the brush colour (colour well, hex field, 10-swatch palette), or toggle
-  **Erase**. Tools: **Fill**, two-colour **Gradient** (horizontal or vertical),
-  **Randomise** from the palette, **Reset** (all black), brightness 0–15. Painted colours
-  are stored in the canonical 144-slot LED buffer; the right-Windows key (key 62, no
-  controllable LED) is shown neutral and not paintable.
+- **Per-key:** click or drag on the keyboard stage to paint with the brush colour
+  (colour well, hex field, 10-swatch palette), or toggle **Erase**. Tools: **Fill**,
+  two-colour **Gradient** (horizontal or vertical), **Randomise** from the palette,
+  **Reset** (all black), brightness 0–15. Painted colours are stored in the canonical
+  144-slot LED buffer; the right-Windows key (key 62, no controllable LED) is shown
+  neutral and not paintable.
 - **Effect:** the HFD mode table — Static plus 18 built-in effects (`0x01…0x13`) and
   Off (`0x80`), 20 entries in all. Controls appear only for the capabilities the mode
   supports — mode-specific colour, brightness 0–15, speed 0–15, direction
   (Left → Right, Right → Left, Down → Up, Up → Down).
-- **Bottom bar:** USB badge ("USB cable ready" / "Bluetooth — plug in USB-C in Cable mode
-  to apply"), **Apply to Keyboard** (disabled unless the USB HFD interface is present and
-  no write is running; one write at a time), and the last result ("Applied ✓" or an error
-  message).
+- **Context inspector:** right-hand panel with the active mode's controls; brightness
+  and speed use a 16-segment level-meter slider that can be dragged.
+- **Bottom bar:** USB status ("USB cable ready" / "USB-C cable required"), **Apply to
+  Keyboard** (disabled unless the USB HFD interface is present and no write is running;
+  one write at a time) and the last result ("Applied ✓" fades out after 2.5 s, errors
+  after 5 s, and either clears immediately on edit, theme selection or a new apply).
+- **Appearance:** Settings → Appearance offers **System / Light / Dark** (default Dark),
+  applied app-wide. The Studio has a full light palette as well as the default dark one;
+  lighting previews, keycaps and the stage adapt together.
 
 Every edit auto-saves the library to
 `~/Library/Application Support/K10Battery/themes.json` (atomic write; missing or corrupt
@@ -190,8 +203,11 @@ direction to 0…3; controls/bytes for unsupported capabilities stay zero.
 ### K10 layout
 
 `K10Layout` carries the 6 × 22 key-index matrix, the 104 key legends and the LED slot
-for each key (`K10Layout.ledSlot(forKey:)`). Values come from OpenRGB MR !1447
-(`k10_keychron`) — the key → 144-slot colour-buffer mapping. Known quirks:
+for each key (`K10Layout.ledSlot(forKey:)`), plus the physical ANSI key frames used by
+the Studio stage (`keyFrames`, 22.75 × 6 key units, and
+`keyIndex(atUnitX:unitY:)` for hit-testing). Values come from OpenRGB MR !1447
+(`k10_keychron`) — the key → 144-slot colour-buffer mapping — and the Keychron K10
+manual for physical row widths. Known quirks:
 
 - Key 62 (right Windows) has no controllable LED (`ledSlot == nil`, shown neutral).
 - Key 83 ("Light") maps to LED slot 115.

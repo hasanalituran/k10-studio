@@ -8,6 +8,29 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- “Last seen” in the disconnected menu (and in disconnect notifications) showed the last
+  battery-read time (`updatedAt`), which could be hours old, instead of when the keyboard
+  was last connected/seen. `RefreshStateMachine` now tracks `lastSeenAt` (updated on
+  attach, detach, keyboard activity and successful reads) and the app persists it as
+  `lastSeen` in UserDefaults; older installs migrate from `lastUpdated`. Live-read
+  success and detach persist the paired percent/updatedAt/lastSeen together; key
+  activity throttles `lastSeen` writes to once per 30 s; when percent is unknown the
+  menu and notification still show the last-seen time; seeding prefers the newer of
+  `lastSeen` and a downgrade-updated `lastUpdated`.
+- Studio polish fixes from review: the hex field syncs external colour changes even
+  while focused (no stale-text overwrite); the animated keyboard lowers its frame rate
+  (12 fps Solid, 24 fps Effect), respects Reduce Motion and releases its window/timelines
+  on close; sliders take keyboard arrows and VoiceOver adjustment; swatches are
+  labelled; Back and forth preview honours direction; bottom-bar controls keep their
+  width at the minimum window size; menu titles in docs/comments match the UI.
+- Second review pass: light-mode muted text darkened for readable contrast, palette
+  swatches keep a visible border on light surfaces, Settings switches get a darker green
+  on-track with a visible off-track outline and native switch accessibility semantics,
+  segmented/direction controls expose selected state, menu pickers announce their row
+  label and value, `SettingsStore.sync` requires appearance, quit resets and persists
+  the last-seen state, persistence/throttle and disconnect-body helpers are tested, and
+  CI runs the app-store-flag tests, single-build packaging and uploads the package
+  artifact (checkout action bumped to v5).
 - Theme loading is bounded: a `themes.json` larger than 1 MiB is rejected without being
   read in full (bounded `FileHandle` read, falls back to starters) and a per-key palette
   with more than 144 entries fails decode, so a huge or corrupt file cannot cause
@@ -36,6 +59,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Settings window matches the Studio design: shared semantic light/dark tokens, brand
+  header, quiet section groups with inset rows, Studio toggle switches, compact menu
+  pickers, the same 58 pt footer with hairline and primary Done button. Added an
+  **Appearance** section (**System / Light / Dark**, default Dark) persisted in
+  UserDefaults and applied app-wide via `NSApp.appearance`, including the status menu
+  and alerts. Lighting Studio now has a real light palette (light chrome, white
+  keycaps on a soft grey deck, dark primary button) and no longer forces dark.
+- Lighting Studio redesigned as **Spotlight Stage**: a charcoal dark three-pane window
+  (theme rail with live mini-keyboard previews, centre live stage, context inspector,
+  and matching 58 pt footers in the sidebar and main pane). The stage renders the real
+  K10 ANSI physical layout (22.75 × 6 key units: F-row groups, 2u Backspace, 1.5u Tab
+  and `\`, 1.75u Caps, 2.25u Enter, 2.25u/2.75u Shifts, 6.25u Space, nav cluster and a
+  numpad with tall `+`/Enter and wide `0`) instead of an equal-cell grid, with animated
+  previews for every Solid colour and all 20 HFD effects; per-key editing paints on the
+  physical keycaps. Sliders use a 16-segment level-meter strip. The “Applied ✓” result
+  fades after 2.5 s (errors after 5 s) and clears immediately on edit, selection or a
+  new apply. Menu items read “Lighting Studio” and “Settings” without trailing ellipses.
 - Renamed the app to **K10 Studio**: display/bundle name, app bundle
   (`/Applications/K10 Studio.app`), window/menu strings and docs. The bundle id
   (`dev.hasanalituran.k10battery`), executable target, UserDefaults and Application
@@ -59,6 +99,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `AppAppearance` (System / Light / Dark) with UserDefaults persistence, dynamic
+  `StudioTheme` tokens for both appearances, and a rebuilt `SettingsView` using shared
+  Studio components. Tests cover appearance defaults/round-trip/fallback, dynamic token
+  resolution for light and dark, SettingsStore appearance sync, unknown-percent
+  last-seen presentation, back-and-forth direction preview and failure result
+  auto-dismiss.
+- Lighting Studio presentation modules: physical `K10Layout.keyFrames` /
+  `keyIndex(atUnitX:unitY:)`, `LightingPreview` (per-key colour sampling for Solid and
+  every EffectCatalog value), `StudioTheme`, `LightingKeyboardStage`,
+  `LightingStudioInspector`; tests cover the physical layout (row widths, bounds,
+  overlap, hit-testing), every effect's 104-colour output, result auto-dismiss, and
+  last-seen tracking/presentation/persistence seeding.
 - App icon: charcoal macOS icon tile with a bold white “K10” wordmark for K10 Studio —
   the 1 is an upright battery outline with green charge and a terminal nub, the 0 is a
   full-colour RGB hue ring (`AppIcon.icns`, 16–1024 px, wired via `CFBundleIconFile`).

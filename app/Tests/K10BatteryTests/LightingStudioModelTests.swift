@@ -75,6 +75,49 @@ final class LightingStudioModelTests: XCTestCase {
         XCTAssertNil(model.lastResult)
     }
 
+    func testAppliedResultClearsAfterDelay() throws {
+        let harness = StudioTestHarness()
+        let model = try harness.makeModel(usbPresent: true, resultDismissDelay: 0.08)
+        model.applySelected()
+        harness.writer.completeLast(with: .success(()))
+        XCTAssertEqual(model.lastResult, .applied)
+        let expectation = expectation(description: "result clears")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { expectation.fulfill() }
+        wait(for: [expectation], timeout: 1.0)
+        XCTAssertNil(model.lastResult)
+        XCTAssertFalse(model.isApplying)
+    }
+
+    func testFailedResultClearsAfterDelay() throws {
+        let harness = StudioTestHarness()
+        let model = try harness.makeModel(usbPresent: true, resultDismissDelay: 0.05)
+        model.applySelected()
+        harness.writer.completeLast(with: .failure(.deviceUnavailable))
+        XCTAssertEqual(model.lastResult, .failed(HFDWriteError.deviceUnavailable.message))
+        let expectation = expectation(description: "failure clears")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { expectation.fulfill() }
+        wait(for: [expectation], timeout: 1.0)
+        XCTAssertNil(model.lastResult)
+        XCTAssertFalse(model.isApplying)
+    }
+
+    func testEditingOrSelectingClearsResultImmediately() throws {
+        let harness = StudioTestHarness()
+        let model = try harness.makeModel(usbPresent: true)
+        model.applySelected()
+        harness.writer.completeLast(with: .success(()))
+        XCTAssertEqual(model.lastResult, .applied)
+        model.updateSelected { $0.name = "Edited" }
+        XCTAssertNil(model.lastResult)
+
+        model.applySelected()
+        harness.writer.completeLast(with: .success(()))
+        XCTAssertEqual(model.lastResult, .applied)
+        let ocean = try XCTUnwrap(model.library.themes.first { $0.name == "Ocean" })
+        model.selectTheme(ocean.id)
+        XCTAssertNil(model.lastResult)
+    }
+
     func testMonitorDrivesUSBReady() throws {
         let harness = StudioTestHarness()
         let model = try harness.makeModel(usbPresent: false)

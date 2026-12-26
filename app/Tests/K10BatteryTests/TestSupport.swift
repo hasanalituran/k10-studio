@@ -53,10 +53,19 @@ final class StudioTestHarness {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    func makeModel(usbPresent: Bool = false, seed: ThemeLibrary? = nil) throws -> LightingStudioModel {
+    func makeModel(
+        usbPresent: Bool = false,
+        seed: ThemeLibrary? = nil,
+        resultDismissDelay: TimeInterval = 2.5
+    ) throws -> LightingStudioModel {
         if let seed { try store.save(seed) }
         monitor.isPresent = usbPresent
-        let model = LightingStudioModel(store: store, writer: writer, monitor: monitor)
+        let model = LightingStudioModel(
+            store: store,
+            writer: writer,
+            monitor: monitor,
+            resultDismissDelay: resultDismissDelay
+        )
         model.start()
         return model
     }

@@ -23,15 +23,19 @@ final class LightingStudioModel: ObservableObject {
     private let store: ThemeStore
     private let writer: any LightingWriting
     private let monitor: any USBPresenceMonitoring
+    private let resultDismissDelay: TimeInterval
+    private var resultDismissWorkItem: DispatchWorkItem?
 
     init(
         store: ThemeStore = ThemeStore(directory: ThemeStore.defaultDirectory()),
         writer: any LightingWriting = LightingWriter(),
-        monitor: any USBPresenceMonitoring = USBKeyboardMonitor()
+        monitor: any USBPresenceMonitoring = USBKeyboardMonitor(),
+        resultDismissDelay: TimeInterval = 2.5
     ) {
         self.store = store
         self.writer = writer
         self.monitor = monitor
+        self.resultDismissDelay = resultDismissDelay
         self.library = store.load()
 
         let yellow = LightingColor.yellow
@@ -64,6 +68,7 @@ final class LightingStudioModel: ObservableObject {
 
     func selectTheme(_ id: UUID) {
         library.selectedID = id
+        clearResult()
         save()
     }
 
@@ -75,6 +80,7 @@ final class LightingStudioModel: ObservableObject {
         // Keep in-memory values (display/editing) identical to what the file stores.
         theme.name = LightingTheme.cappedName(theme.name)
         library.themes[index] = theme
+        clearResult()
         save()
     }
 
@@ -83,6 +89,7 @@ final class LightingStudioModel: ObservableObject {
         let theme = LightingTheme(name: "New Theme")
         library.themes.append(theme)
         library.selectedID = theme.id
+        clearResult()
         save()
     }
 
@@ -92,6 +99,7 @@ final class LightingStudioModel: ObservableObject {
         copy.name = LightingTheme.duplicatedName(copy.name)
         library.themes.append(copy)
         library.selectedID = copy.id
+        clearResult()
         save()
     }
 
@@ -99,6 +107,7 @@ final class LightingStudioModel: ObservableObject {
         guard library.themes.count > 1, let id = library.selectedID else { return }
         library.themes.removeAll { $0.id == id }
         library.selectedID = library.themes.first?.id
+        clearResult()
         save()
     }
 
@@ -144,16 +153,37 @@ final class LightingStudioModel: ObservableObject {
     func applySelected() {
         guard !isApplying, usbReady, let theme = selectedTheme else { return }
         isApplying = true
-        lastResult = nil
+        clearResult()
         writer.apply(theme) { [weak self] result in
             guard let self else { return }
             self.isApplying = false
             switch result {
             case .success:
                 self.lastResult = .applied
+                self.scheduleResultDismiss(for: .applied, after: self.resultDismissDelay)
             case .failure(let error):
-                self.lastResult = .failed(error.message)
+                let failure = ApplyResult.failed(error.message)
+                self.lastResult = failure
+                self.scheduleResultDismiss(for: failure, after: self.resultDismissDelay * 2)
             }
+        }
+    }
+
+    private func scheduleResultDismiss(for result: ApplyResult, after delay: TimeInterval) {
+        resultDismissWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.lastResult == result else { return }
+            self.lastResult = nil
+        }
+        resultDismissWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func clearResult() {
+        resultDismissWorkItem?.cancel()
+        resultDismissWorkItem = nil
+        if lastResult != nil {
+            lastResult = nil
         }
     }
 

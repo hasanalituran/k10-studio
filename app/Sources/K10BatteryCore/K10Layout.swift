@@ -13,6 +13,24 @@ public struct KeyDefinition: Equatable {
     }
 }
 
+/// Physical keycap rectangle in key units (1 unit = one standard 1u key width),
+/// origin top-left, matching the K10 ANSI full-size layout.
+public struct KeyFrame: Equatable {
+    public let keyIndex: Int
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+
+    public init(keyIndex: Int, x: Double, y: Double, width: Double, height: Double) {
+        self.keyIndex = keyIndex
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
 /// Keychron K10 (ANSI, 104 keys) layout and LED slot mapping, from OpenRGB MR !1447
 /// (`k10_keychron`). The right-Windows key (index 62) has no controllable LED and is
 /// mapped to `nil`; the "Light" key (index 83) maps to slot 115.
@@ -20,6 +38,9 @@ public enum K10Layout {
     public static let rows = 6
     public static let columns = 22
     public static let slotCount = 144
+    /// Full keyboard field size in key units (main 15u + gaps + nav 3u + numpad 4u).
+    public static let layoutWidth: Double = 22.75
+    public static let layoutHeight: Double = 6.0
 
     /// 6 × 22 matrix of key indexes; nil = blank cell.
     public static let grid: [[Int?]] = [
@@ -68,5 +89,106 @@ public enum K10Layout {
             }
         }
         return nil
+    }
+
+    /// Physical keycap rectangles for all 104 keys, ordered by key index.
+    public static let keyFrames: [KeyFrame] = {
+        var frames: [Int: KeyFrame] = [:]
+        for row in 0..<rows {
+            for column in 0..<columns {
+                guard let keyIndex = grid[row][column],
+                      let frame = physicalFrame(forKey: keyIndex, row: row, column: column) else { continue }
+                frames[keyIndex] = frame
+            }
+        }
+        return (0..<104).compactMap { frames[$0] }
+    }()
+
+    /// Key under a point in layout units (x right, y down), or nil for gaps/outside.
+    public static func keyIndex(atUnitX x: Double, unitY y: Double) -> Int? {
+        guard x.isFinite, y.isFinite, x >= 0, y >= 0, x < layoutWidth, y < layoutHeight else { return nil }
+        for frame in keyFrames
+        where x >= frame.x && x < frame.x + frame.width && y >= frame.y && y < frame.y + frame.height {
+            return frame.keyIndex
+        }
+        return nil
+    }
+
+    private static func physicalFrame(forKey keyIndex: Int, row: Int, column: Int) -> KeyFrame? {
+        // Numpad block: x 18.75…22.75, including wide 0 and tall + / Enter.
+        if column >= 18 {
+            let x = 18.75 + Double(column - 18)
+            if keyIndex == 102 { // N+ spans rows 2…3
+                return KeyFrame(keyIndex: keyIndex, x: x, y: Double(row), width: 1, height: 2)
+            }
+            if keyIndex == 103 { // NEnt spans rows 4…5
+                return KeyFrame(keyIndex: keyIndex, x: x, y: Double(row), width: 1, height: 2)
+            }
+            if keyIndex == 91 { // N0 is 2u wide on the bottom row
+                return KeyFrame(keyIndex: keyIndex, x: x, y: Double(row), width: 2, height: 1)
+            }
+            return KeyFrame(keyIndex: keyIndex, x: x, y: Double(row), width: 1, height: 1)
+        }
+
+        // Navigation cluster and arrows: x 15.5…18.5.
+        if column >= 15 {
+            return KeyFrame(
+                keyIndex: keyIndex,
+                x: 15.5 + Double(column - 15),
+                y: Double(row),
+                width: 1,
+                height: 1
+            )
+        }
+
+        // Main ANSI block: 15u wide.
+        switch row {
+        case 0:
+            // Esc, gap, F1–F4, gap, F5–F8, gap, F9–F12.
+            let fRowX: [Double] = [0, 2, 3, 4, 5, 6.5, 7.5, 8.5, 9.5, 11, 12, 13, 14]
+            guard column >= 0, column < fRowX.count else { return nil }
+            return KeyFrame(keyIndex: keyIndex, x: fRowX[column], y: 0, width: 1, height: 1)
+        case 1:
+            if column == 13 { // Backspace
+                return KeyFrame(keyIndex: keyIndex, x: 13, y: 1, width: 2, height: 1)
+            }
+            return KeyFrame(keyIndex: keyIndex, x: Double(column), y: 1, width: 1, height: 1)
+        case 2:
+            if column == 0 { // Tab
+                return KeyFrame(keyIndex: keyIndex, x: 0, y: 2, width: 1.5, height: 1)
+            }
+            if column == 14 { // Backslash
+                return KeyFrame(keyIndex: keyIndex, x: 13.5, y: 2, width: 1.5, height: 1)
+            }
+            return KeyFrame(keyIndex: keyIndex, x: 1.5 + Double(column - 2), y: 2, width: 1, height: 1)
+        case 3:
+            if column == 0 { // Caps Lock
+                return KeyFrame(keyIndex: keyIndex, x: 0, y: 3, width: 1.75, height: 1)
+            }
+            if column == 13 { // Enter
+                return KeyFrame(keyIndex: keyIndex, x: 12.75, y: 3, width: 2.25, height: 1)
+            }
+            return KeyFrame(keyIndex: keyIndex, x: 1.75 + Double(column - 2), y: 3, width: 1, height: 1)
+        case 4:
+            if column == 0 { // Left Shift
+                return KeyFrame(keyIndex: keyIndex, x: 0, y: 4, width: 2.25, height: 1)
+            }
+            if column == 12 { // Right Shift
+                return KeyFrame(keyIndex: keyIndex, x: 12.25, y: 4, width: 2.75, height: 1)
+            }
+            return KeyFrame(keyIndex: keyIndex, x: 2.25 + Double(column - 2), y: 4, width: 1, height: 1)
+        case 5:
+            switch column {
+            case 0: return KeyFrame(keyIndex: keyIndex, x: 0, y: 5, width: 1.25, height: 1)
+            case 1: return KeyFrame(keyIndex: keyIndex, x: 1.25, y: 5, width: 1.25, height: 1)
+            case 2: return KeyFrame(keyIndex: keyIndex, x: 2.5, y: 5, width: 1.25, height: 1)
+            case 6: return KeyFrame(keyIndex: keyIndex, x: 3.75, y: 5, width: 6.25, height: 1)
+            case 10...13:
+                return KeyFrame(keyIndex: keyIndex, x: 10 + Double(column - 10) * 1.25, y: 5, width: 1.25, height: 1)
+            default: return nil
+            }
+        default:
+            return nil
+        }
     }
 }
